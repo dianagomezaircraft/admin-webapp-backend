@@ -1,7 +1,7 @@
 // src/services/email.service.ts
 import { Resend } from 'resend';
 
-const resend = new Resend(process.env.RESEND_API_KEY || 're_QBNiBFV4_LoUPFBDcfxpSKV5AzapCEbuE');
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 export class EmailService {
   /**
@@ -161,6 +161,70 @@ export class EmailService {
     } catch (error) {
       console.error('Welcome email error:', error);
       // No throw - este email no es crítico
+    }
+  }
+
+  async sendClaimAcknowledgement(params: {
+    to: string;
+    reporterName: string;
+    claimNumber: string;
+    claimType: string;
+  }): Promise<void> {
+    try {
+      const { error } = await resend.emails.send({
+        from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
+        to: [params.to],
+        subject: `Claim received — ${params.claimNumber}`,
+        html: `
+          <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
+            <h2>We received your claim</h2>
+            <p>Hello ${params.reporterName},</p>
+            <p>Your ${params.claimType} claim was submitted successfully.</p>
+            <p><strong>Claim number:</strong> ${params.claimNumber}</p>
+            <p>Status: <strong>Open</strong>. ARTS will review it and contact you if more information is needed.</p>
+          </div>
+        `,
+      });
+      if (error) {
+        console.error('Error sending claim acknowledgement:', error);
+      }
+    } catch (error) {
+      console.error('Claim acknowledgement email error:', error);
+    }
+  }
+
+  async sendClaimArtsNotification(params: {
+    to: string;
+    claimNumber: string;
+    claimType: string;
+    reporterName: string;
+    reporterEmail: string;
+    airline: string;
+    location: string;
+    description?: string | null;
+  }): Promise<void> {
+    try {
+      const { error } = await resend.emails.send({
+        from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
+        to: [params.to],
+        subject: `[ARTS] New ${params.claimType} claim ${params.claimNumber}`,
+        html: `
+          <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
+            <h2>New claim submitted</h2>
+            <p><strong>Number:</strong> ${params.claimNumber}</p>
+            <p><strong>Type:</strong> ${params.claimType}</p>
+            <p><strong>Airline:</strong> ${params.airline}</p>
+            <p><strong>Reporter:</strong> ${params.reporterName} (${params.reporterEmail})</p>
+            <p><strong>Location:</strong> ${params.location}</p>
+            ${params.description ? `<p><strong>Description:</strong> ${params.description}</p>` : ''}
+          </div>
+        `,
+      });
+      if (error) {
+        console.error('Error sending ARTS claim notification:', error);
+      }
+    } catch (error) {
+      console.error('ARTS claim notification email error:', error);
     }
   }
 }

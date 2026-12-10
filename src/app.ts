@@ -16,6 +16,7 @@ import searchRoutes from './routes/search.routes';
 import templateRoutes from './routes/template.routes';
 import favoritesRouter from './routes/favorites.routes';
 import moodleRoutes from './routes/moodle.routes';
+import claimRoutes from './routes/claim.routes';
 import { portalRouter, sofemaCatchAll } from './portal_serve/sofema-proxy';
 
 // Create Express application
@@ -110,6 +111,7 @@ app.use('/api/search', searchRoutes);
 app.use('/api/templates', templateRoutes);
 app.use('/api/favorites', favoritesRouter);
 app.use('/api/moodle', moodleRoutes);
+app.use('/api/claims', claimRoutes);
 
 // Softema portal proxy (auth bridge, /__api, then catch-all site proxy)
 app.use(portalRouter);

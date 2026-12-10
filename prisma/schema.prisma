@@ -23,6 +23,7 @@ model Airline {
   manualChapters  ManualChapter[]
   contactGroups  ContactGroup[]
   contacts       Contact[]
+  claims         Claim[]
   
   @@map("airlines")
 }
@@ -63,7 +64,9 @@ model User {
   // Template updates reviewed by this user
   reviewedTemplateUpdates TemplateUpdate[]
 
-  favorites ChapterFavorite[] 
+  favorites ChapterFavorite[]
+  reportedClaims    Claim[]       @relation("ClaimReporter")
+  claimEvents       ClaimEvent[]  @relation("ClaimEventAuthor")
   
   // Timestamps
   createdAt         DateTime  @default(now())
@@ -291,4 +294,139 @@ model ChapterFavorite {
   @@index([userId],    name: "chapter_favorites_userId_idx")
   @@index([chapterId], name: "chapter_favorites_chapterId_idx")
   @@map("chapter_favorites")
+}
+
+// ============================================
+// CLAIMS (Light): report + track
+// ============================================
+enum ClaimType {
+  INCIDENT
+  MAJOR_LOSS
+  INJURIES
+  LIABILITY
+}
+
+enum ClaimStatus {
+  OPEN
+  IN_REVIEW
+  AWAITING_YOU
+  SETTLED
+  CLOSED
+}
+
+model Claim {
+  id     String      @id @default(uuid())
+  number String      @unique
+  type   ClaimType
+  status ClaimStatus @default(OPEN)
+
+  airlineId  String  @map("airline_id")
+  airline    Airline @relation(fields: [airlineId], references: [id], onDelete: Cascade)
+  reporterId String  @map("reporter_id")
+  reporter   User    @relation("ClaimReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+
+  idempotencyKey String? @unique @map("idempotency_key")
+
+  // Common block (all types)
+  fullName      String    @map("full_name")
+  airlineLabel  String    @map("airline_label")
+  reporterEmail String    @map("reporter_email")
+  reporterPhone String    @map("reporter_phone")
+  incidentDate  DateTime  @map("incident_date") @db.Date
+  incidentTime  String    @map("incident_time")
+  location      String
+  policyNumber  String?   @map("policy_number")
+
+  // Aircraft / category
+  category       String?
+  registration   String?
+  aircraftType   String? @map("aircraft_type")
+  flightNumber   String? @map("flight_number")
+  flightPhase    String? @map("flight_phase")
+  aircraftStatus String? @map("aircraft_status")
+  description    String? @db.Text
+  estimatedAmount String? @map("estimated_amount")
+
+  // Incident
+  damageOccurred    Boolean? @map("damage_occurred")
+  damageDescription String?  @map("damage_description") @db.Text
+  injuriesOccurred  Boolean? @map("injuries_occurred")
+  injuriesText      String?  @map("injuries_text") @db.Text
+
+  // Third party / authorities
+  thirdPartyInvolved  Boolean? @map("third_party_involved")
+  thirdPartyName      String?  @map("third_party_name")
+  thirdPartyType      String?  @map("third_party_type")
+  thirdPartyContact   String?  @map("third_party_contact")
+  theirInsurer        String?  @map("their_insurer")
+  authoritiesNotified Boolean? @map("authorities_notified")
+  authorityRef        String?  @map("authority_ref")
+
+  // Injuries
+  injuredName      String?  @map("injured_name")
+  injuredRole      String?  @map("injured_role")
+  numberInjured    String?  @map("number_injured")
+  severity         String?
+  medicalAttention Boolean? @map("medical_attention")
+  hospital         String?
+  witnesses        String?  @db.Text
+
+  // Liability
+  claimDamage   String?  @map("claim_damage") @db.Text
+  amountClaimed String?  @map("amount_claimed")
+  writtenClaim  Boolean? @map("written_claim")
+  legalAction   Boolean? @map("legal_action")
+  lawyer        String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  attachments ClaimAttachment[]
+  events      ClaimEvent[]
+
+  @@index([airlineId])
+  @@index([reporterId])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+  @@map("claims")
+}
+
+model ClaimAttachment {
+  id        String   @id @default(uuid())
+  claimId   String   @map("claim_id")
+  claim     Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  name      String
+  sizeLabel String?  @map("size_label")
+  mimeType  String?  @map("mime_type")
+  url       String?
+  isPhoto   Boolean  @default(false) @map("is_photo")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([claimId])
+  @@map("claim_attachments")
+}
+
+model ClaimEvent {
+  id          String       @id @default(uuid())
+  claimId     String       @map("claim_id")
+  claim       Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  status      ClaimStatus?
+  title       String
+  note        String?      @db.Text
+  internal    Boolean      @default(false)
+  createdById String?      @map("created_by_id")
+  createdBy   User?        @relation("ClaimEventAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@index([claimId])
+  @@index([createdAt])
+  @@map("claim_events")
+}
+
+model ClaimSequence {
+  year       Int @id
+  lastNumber Int @default(0) @map("last_number")
+
+  @@map("claim_sequences")
 }
