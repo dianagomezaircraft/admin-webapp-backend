@@ -21,5 +21,6 @@ export const requireRole = (...allowedRoles: Role[]) => {
 
 // Specific role checkers
 export const requireSuperAdmin = requireRole(Role.SUPER_ADMIN);
+export const requireArts = requireSuperAdmin;
 export const requireAdmin = requireRole(Role.SUPER_ADMIN, Role.ADMIN);
 export const requireEditor = requireRole(Role.SUPER_ADMIN, Role.ADMIN, Role.EDITOR);

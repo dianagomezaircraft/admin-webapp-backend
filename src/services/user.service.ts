@@ -180,6 +180,12 @@ export class UserService {
     // Determine airlineId
     let targetAirlineId: string | null = null;
 
+    if (role === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
+      const error: any = new Error('Airline users cannot assign the ARTS role');
+      error.statusCode = 403;
+      throw error;
+    }
+
     if (role === 'SUPER_ADMIN') {
       // SUPER_ADMIN has no airline
       if (airlineId) {
@@ -369,6 +375,12 @@ export class UserService {
       }
 
       // Validate role and airlineId combination
+      if (role === 'SUPER_ADMIN' && user.role !== 'SUPER_ADMIN') {
+        const error: any = new Error('Airline users cannot assign the ARTS role');
+        error.statusCode = 403;
+        throw error;
+      }
+
       if (role === 'SUPER_ADMIN' && (airlineId || existingUser.airlineId)) {
         const error: any = new Error('SUPER_ADMIN cannot be associated with an airline');
         error.statusCode = 400;

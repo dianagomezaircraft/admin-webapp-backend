@@ -171,6 +171,97 @@ async function main() {
 
   console.log('✅ Sample manual created!');
 
+  console.log('Creating claims seed data...');
+
+  await prisma.featureFlag.upsert({
+    where: { key: 'claims' },
+    create: { key: 'claims', enabled: false },
+    update: {},
+  });
+
+  const statusMappings: Array<{
+    internalStatus: 'OPEN' | 'IN_REVIEW' | 'AWAITING_YOU' | 'SETTLED' | 'CLOSED';
+    visibleCode: string;
+    visibleLabel: string;
+    sortOrder: number;
+  }> = [
+    { internalStatus: 'OPEN', visibleCode: 'received', visibleLabel: 'Recibido', sortOrder: 0 },
+    { internalStatus: 'IN_REVIEW', visibleCode: 'in_review', visibleLabel: 'En revisión', sortOrder: 1 },
+    { internalStatus: 'AWAITING_YOU', visibleCode: 'in_review', visibleLabel: 'En revisión', sortOrder: 1 },
+    { internalStatus: 'SETTLED', visibleCode: 'resolved', visibleLabel: 'Resuelto', sortOrder: 2 },
+    { internalStatus: 'CLOSED', visibleCode: 'resolved', visibleLabel: 'Resuelto', sortOrder: 2 },
+  ];
+
+  for (const mapping of statusMappings) {
+    await prisma.claimStatusMapping.upsert({
+      where: { internalStatus: mapping.internalStatus },
+      create: mapping,
+      update: mapping,
+    });
+  }
+
+  const typeSeeds = [
+    {
+      type: 'INCIDENT' as const,
+      code: 'incident',
+      label: 'Incident',
+      description: 'Damage to the aircraft, an engine, spares or ground equipment (including FOD).',
+      fields: { required: ['category', 'registration', 'aircraftType', 'description', 'damageOccurred', 'injuriesOccurred', 'authoritiesNotified'] },
+    },
+    {
+      type: 'MAJOR_LOSS' as const,
+      code: 'majorLoss',
+      label: 'Major Loss',
+      description: 'Serious aircraft damage and death or serious injury incident.',
+      fields: { required: ['category', 'registration', 'aircraftType', 'aircraftStatus', 'description', 'thirdPartyInvolved', 'authoritiesNotified'] },
+    },
+    {
+      type: 'INJURIES' as const,
+      code: 'injuries',
+      label: 'Injuries',
+      description: 'Death or bodily injury to passengers, crew or third parties.',
+      fields: { required: ['injuredRole', 'numberInjured', 'severity', 'description', 'medicalAttention', 'authoritiesNotified'] },
+    },
+    {
+      type: 'LIABILITY' as const,
+      code: 'liability',
+      label: 'Liability',
+      description: 'Third-party property damage, passenger baggage or cargo.',
+      fields: { required: ['thirdPartyName', 'claimDamage', 'writtenClaim', 'legalAction', 'authoritiesNotified'] },
+    },
+  ];
+
+  for (const type of typeSeeds) {
+    await prisma.claimTypeConfig.upsert({
+      where: { type: type.type },
+      create: type,
+      update: {
+        label: type.label,
+        description: type.description,
+        fields: type.fields,
+        code: type.code,
+        active: true,
+      },
+    });
+  }
+
+  const seedRecipients = [
+    { airlineId: americanAirlines.id, email: 'arts.aa@example.com', name: 'ARTS AA inbox' },
+    { airlineId: deltaAirlines.id, email: 'arts.dl@example.com', name: 'ARTS DL inbox' },
+  ];
+
+  for (const recipient of seedRecipients) {
+    await prisma.claimRecipient.upsert({
+      where: {
+        airlineId_email: { airlineId: recipient.airlineId, email: recipient.email },
+      },
+      create: { ...recipient, isSeed: true, active: true },
+      update: {},
+    });
+  }
+
+  console.log('Claims seed data ready.');
+
   // ============================================
   // RESUMEN
   // ============================================

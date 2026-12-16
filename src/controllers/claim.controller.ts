@@ -1,12 +1,16 @@
 import { Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { claimService } from '../services/claim.service';
+import { claimRecipientService } from '../services/claim-recipient.service';
+import { featureFlagService } from '../services/feature-flag.service';
 import {
   addAttachmentsSchema,
   claimFormSchema,
   listClaimsQuerySchema,
+  recipientSchema,
   updateClaimSchema,
   updateClaimStatusSchema,
+  updateRecipientSchema,
 } from '../validators/claim.validator';
 import { HttpError } from '../utils/http-error';
 
@@ -37,18 +41,27 @@ function handleError(res: Response, error: unknown, fallback: string) {
   }
 
   const err = error as { statusCode?: number; message?: string };
-  console.error(fallback, error);
   return res.status(err.statusCode || 500).json({
     success: false,
     error: err.message || fallback,
   });
 }
 
+function publicBase(req: Request) {
+  const host = req.get('x-forwarded-host') || req.get('host');
+  const proto = req.get('x-forwarded-proto') || req.protocol;
+  return `${proto}://${host}`;
+}
+
 export class ClaimController {
   async list(req: Request, res: Response) {
     try {
       const query = listClaimsQuerySchema.parse(req.query);
-      const result = await claimService.list(req.user!, query);
+      const mode = claimService.isArts(req.user!) ? 'arts' : 'mine';
+      const result = await claimService.list(req.user!, query, mode);
+      if (result.kind === 'mine') {
+        return res.json({ success: true, data: result.items, nextCursor: result.nextCursor });
+      }
       res.json({
         success: true,
         data: result.items,
@@ -71,6 +84,15 @@ export class ClaimController {
     }
   }
 
+  async listTypes(_req: Request, res: Response) {
+    try {
+      const types = await claimService.listTypes();
+      res.json({ success: true, data: types });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch claim types');
+    }
+  }
+
   async create(req: Request, res: Response) {
     try {
       const payload = claimFormSchema.parse(req.body);
@@ -90,11 +112,7 @@ export class ClaimController {
     try {
       const payload = updateClaimSchema.parse(req.body);
       const claim = await claimService.update(req.params.id, payload, req.user!);
-      res.json({
-        success: true,
-        data: claim,
-        message: 'Claim updated successfully',
-      });
+      res.json({ success: true, data: claim, message: 'Claim updated successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to update claim');
     }
@@ -104,11 +122,7 @@ export class ClaimController {
     try {
       const payload = updateClaimStatusSchema.parse(req.body);
       const claim = await claimService.updateStatus(req.params.id, payload, req.user!);
-      res.json({
-        success: true,
-        data: claim,
-        message: 'Claim status updated successfully',
-      });
+      res.json({ success: true, data: claim, message: 'Claim status updated successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to update claim status');
     }
@@ -118,13 +132,36 @@ export class ClaimController {
     try {
       const { attachments } = addAttachmentsSchema.parse(req.body);
       const claim = await claimService.addAttachments(req.params.id, attachments, req.user!);
-      res.status(201).json({
-        success: true,
-        data: claim,
-        message: 'Attachments added successfully',
-      });
+      res.status(201).json({ success: true, data: claim, message: 'Attachments added successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to add attachments');
+    }
+  }
+
+  async signedUrl(req: Request, res: Response) {
+    try {
+      const data = await claimService.signedAttachmentUrl(
+        req.params.id,
+        req.params.attachmentId,
+        req.user!,
+        publicBase(req)
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to sign attachment URL');
+    }
+  }
+
+  async download(req: Request, res: Response) {
+    try {
+      const token = String(req.query.token || '');
+      const attachment = await claimService.downloadAttachment(req.params.attachmentId, token);
+      if (!attachment.url) {
+        throw new HttpError('Attachment file is not available', 404);
+      }
+      res.redirect(attachment.url);
+    } catch (error) {
+      handleError(res, error, 'Failed to download attachment');
     }
   }
 
@@ -135,11 +172,7 @@ export class ClaimController {
         req.params.attachmentId,
         req.user!
       );
-      res.json({
-        success: true,
-        data: claim,
-        message: 'Attachment removed successfully',
-      });
+      res.json({ success: true, data: claim, message: 'Attachment removed successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to remove attachment');
     }
@@ -148,12 +181,73 @@ export class ClaimController {
   async remove(req: Request, res: Response) {
     try {
       await claimService.remove(req.params.id, req.user!);
-      res.json({
-        success: true,
-        message: 'Claim deleted successfully',
-      });
+      res.json({ success: true, message: 'Claim deleted successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to delete claim');
+    }
+  }
+
+  async listRecipients(req: Request, res: Response) {
+    try {
+      const airlineId = req.query.airlineId ? String(req.query.airlineId) : undefined;
+      const data = await claimRecipientService.list(req.user!, airlineId);
+      res.json({ success: true, data, count: data.length });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch recipients');
+    }
+  }
+
+  async createRecipient(req: Request, res: Response) {
+    try {
+      const payload = recipientSchema.parse(req.body);
+      const data = await claimRecipientService.create(req.user!, payload);
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to create recipient');
+    }
+  }
+
+  async updateRecipient(req: Request, res: Response) {
+    try {
+      const payload = updateRecipientSchema.parse(req.body);
+      const data = await claimRecipientService.update(req.user!, req.params.id, payload);
+      res.json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to update recipient');
+    }
+  }
+
+  async deleteRecipient(req: Request, res: Response) {
+    try {
+      const data = await claimRecipientService.remove(req.user!, req.params.id);
+      res.json({
+        success: true,
+        data,
+        message: data.lastRecipientRemoved
+          ? 'Last recipient removed. This airline will not receive claim notices.'
+          : 'Recipient deleted successfully',
+      });
+    } catch (error) {
+      handleError(res, error, 'Failed to delete recipient');
+    }
+  }
+
+  async getFeatureFlag(_req: Request, res: Response) {
+    try {
+      const data = await featureFlagService.getClaimsEnabled();
+      res.json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch feature flag');
+    }
+  }
+
+  async setFeatureFlag(req: Request, res: Response) {
+    try {
+      const enabled = Boolean(req.body?.enabled);
+      const data = await featureFlagService.setClaimsEnabled(req.user!, enabled);
+      res.json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to update feature flag');
     }
   }
 }

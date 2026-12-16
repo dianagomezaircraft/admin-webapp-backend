@@ -23,7 +23,8 @@ model Airline {
   manualChapters  ManualChapter[]
   contactGroups  ContactGroup[]
   contacts       Contact[]
-  claims         Claim[]
+  claims           Claim[]
+  claimRecipients  ClaimRecipient[]
   
   @@map("airlines")
 }
@@ -66,7 +67,9 @@ model User {
 
   favorites ChapterFavorite[]
   reportedClaims    Claim[]       @relation("ClaimReporter")
+  assignedClaims    Claim[]       @relation("ClaimAssignee")
   claimEvents       ClaimEvent[]  @relation("ClaimEventAuthor")
+  claimInternalNotes ClaimInternalNote[]
   
   // Timestamps
   createdAt         DateTime  @default(now())
@@ -314,6 +317,29 @@ enum ClaimStatus {
   CLOSED
 }
 
+model ClaimTypeConfig {
+  type        ClaimType @id
+  code        String    @unique
+  label       String
+  description String?   @db.Text
+  fields      Json
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("claim_types")
+}
+
+model ClaimStatusMapping {
+  internalStatus ClaimStatus @id @map("internal_status")
+  visibleCode    String      @map("visible_code")
+  visibleLabel   String      @map("visible_label")
+  sortOrder      Int         @map("sort_order")
+
+  @@index([visibleCode])
+  @@map("claim_status_mappings")
+}
+
 model Claim {
   id     String      @id @default(uuid())
   number String      @unique
@@ -324,8 +350,11 @@ model Claim {
   airline    Airline @relation(fields: [airlineId], references: [id], onDelete: Cascade)
   reporterId String  @map("reporter_id")
   reporter   User    @relation("ClaimReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  assignedToId String? @map("assigned_to")
+  assignedTo   User?   @relation("ClaimAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  externalRefs Json?   @map("external_refs")
 
-  idempotencyKey String? @unique @map("idempotency_key")
+  idempotencyKey String? @map("idempotency_key")
 
   // Common block (all types)
   fullName      String    @map("full_name")
@@ -381,14 +410,18 @@ model Claim {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  attachments ClaimAttachment[]
-  events      ClaimEvent[]
+  attachments   ClaimAttachment[]
+  events        ClaimEvent[]
+  internalNotes ClaimInternalNote[]
+  emailDeliveries ClaimEmailDelivery[]
 
+  @@unique([airlineId, idempotencyKey])
   @@index([airlineId])
   @@index([reporterId])
   @@index([status])
   @@index([type])
   @@index([createdAt])
+  @@index([number])
   @@map("claims")
 }
 
@@ -399,9 +432,10 @@ model ClaimAttachment {
   name      String
   sizeLabel String?  @map("size_label")
   mimeType  String?  @map("mime_type")
-  url       String?
-  isPhoto   Boolean  @default(false) @map("is_photo")
-  createdAt DateTime @default(now()) @map("created_at")
+  url         String?
+  storagePath String?  @map("storage_path")
+  isPhoto     Boolean  @default(false) @map("is_photo")
+  createdAt   DateTime @default(now()) @map("created_at")
 
   @@index([claimId])
   @@map("claim_attachments")
@@ -411,10 +445,10 @@ model ClaimEvent {
   id          String       @id @default(uuid())
   claimId     String       @map("claim_id")
   claim       Claim        @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  fromStatus  ClaimStatus? @map("from_status")
+  toStatus    ClaimStatus  @map("to_status")
   status      ClaimStatus?
   title       String
-  note        String?      @db.Text
-  internal    Boolean      @default(false)
   createdById String?      @map("created_by_id")
   createdBy   User?        @relation("ClaimEventAuthor", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now()) @map("created_at")
@@ -424,8 +458,63 @@ model ClaimEvent {
   @@map("claim_events")
 }
 
+model ClaimInternalNote {
+  id          String   @id @default(uuid())
+  claimId     String   @map("claim_id")
+  claim       Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  eventId     String?  @unique @map("event_id")
+  body        String   @db.Text
+  createdById String?  @map("created_by_id")
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([claimId])
+  @@map("claim_internal_notes")
+}
+
+model ClaimRecipient {
+  id        String   @id @default(uuid())
+  airlineId String   @map("airline_id")
+  airline   Airline  @relation(fields: [airlineId], references: [id], onDelete: Cascade)
+  email     String
+  name      String?
+  active    Boolean  @default(true)
+  isSeed    Boolean  @default(false) @map("is_seed")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([airlineId, email])
+  @@index([airlineId])
+  @@map("claim_recipients")
+}
+
+model ClaimEmailDelivery {
+  id          String   @id @default(uuid())
+  claimId     String   @map("claim_id")
+  claim       Claim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  recipient   String
+  kind        String
+  success     Boolean
+  error       String?  @db.Text
+  attempts    Int      @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([claimId])
+  @@index([success])
+  @@map("claim_email_deliveries")
+}
+
+model FeatureFlag {
+  key       String   @id
+  enabled   Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("feature_flags")
+}
+
 model ClaimSequence {
-  year       Int @id
+  id         Int @id @default(1)
   lastNumber Int @default(0) @map("last_number")
 
   @@map("claim_sequences")

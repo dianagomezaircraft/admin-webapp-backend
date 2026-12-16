@@ -155,17 +155,36 @@ export const updateClaimSchema = claimFormBaseSchema.partial();
 
 export const updateClaimStatusSchema = z.object({
   status: z.enum(apiClaimStatuses),
-  note: optionalText,
-  internal: z.boolean().optional().default(false),
+  expectedStatus: z.enum(apiClaimStatuses),
+  note: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(2000).optional()
+  ),
 });
 
 export const listClaimsQuerySchema = z.object({
   status: z.enum(apiClaimStatuses).optional(),
+  estado: z.string().trim().optional(),
   type: z.enum(apiClaimTypes).optional(),
   q: z.string().trim().optional(),
   page: z.coerce.number().int().min(1).optional().default(1),
   pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
   airlineId: z.string().uuid().optional(),
+  dateFrom: z.string().trim().optional(),
+  dateTo: z.string().trim().optional(),
+  cursor: z.string().trim().optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional().default(10),
+});
+
+export const recipientSchema = z.object({
+  airlineId: z.string().uuid(),
+  email: z.string().trim().email(),
+  name: optionalString,
+  active: z.boolean().optional(),
+});
+
+export const updateRecipientSchema = recipientSchema.partial().extend({
+  email: z.string().trim().email().optional(),
 });
 
 export const addAttachmentsSchema = z.object({

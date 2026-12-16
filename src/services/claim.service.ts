@@ -1,15 +1,23 @@
-import { Prisma, Role } from '@prisma/client';
+import { ClaimStatus, Prisma, Role } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { emailService } from './email.service';
 import { HttpError } from '../utils/http-error';
 import {
+  ALLOWED_TRANSITIONS,
   formToClaimData,
+  formatClaimTimestamp,
+  portalClaimUrl,
   serializeClaim,
+  serializeMineItem,
+  setStatusMappingCache,
+  shouldRetryEmail,
   statusFromApi,
   statusLabel,
   typeFromApi,
   typeToApi,
+  visibleStatusesForCode,
 } from '../utils/claim-mapper';
+import { signAttachmentAccess, verifyAttachmentAccess } from '../utils/attachment-token';
 import {
   ApiClaimStatus,
   ApiClaimType,
@@ -26,18 +34,43 @@ interface AuthUser {
 
 const claimInclude = {
   attachments: { orderBy: { createdAt: 'asc' as const } },
-  events: { orderBy: { createdAt: 'asc' as const } },
+  events: {
+    orderBy: { createdAt: 'desc' as const },
+    include: {
+      createdBy: { select: { id: true, firstName: true, lastName: true, email: true } },
+    },
+  },
+  internalNotes: {
+    orderBy: { createdAt: 'desc' as const },
+    include: {
+      createdBy: { select: { id: true, firstName: true, lastName: true, email: true } },
+    },
+  },
   airline: { select: { id: true, name: true, code: true } },
   reporter: { select: { id: true, firstName: true, lastName: true, email: true } },
+  assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
 } satisfies Prisma.ClaimInclude;
 
+let mappingsLoaded = false;
+
 export class ClaimService {
-  private isArts(user: AuthUser) {
+  isArts(user: AuthUser) {
     return user.role === Role.SUPER_ADMIN;
   }
 
-  private isAirlineStaff(user: AuthUser) {
-    return user.role === Role.ADMIN || user.role === Role.EDITOR;
+  private audience(user: AuthUser) {
+    return this.isArts(user) ? 'arts' : 'client';
+  }
+
+  private async ensureMappings() {
+    if (mappingsLoaded) return;
+    const rows = await prisma.claimStatusMapping.findMany();
+    if (rows.length) setStatusMappingCache(rows);
+    mappingsLoaded = true;
+  }
+
+  private serialize(claim: Prisma.ClaimGetPayload<{ include: typeof claimInclude }>, user: AuthUser) {
+    return serializeClaim(claim, { audience: this.audience(user) });
   }
 
   private tenantWhere(user: AuthUser, airlineId?: string): Prisma.ClaimWhereInput {
@@ -47,16 +80,16 @@ export class ClaimService {
     if (!user.airlineId) {
       throw new HttpError('User must have an airline assigned', 400);
     }
-    const where: Prisma.ClaimWhereInput = { airlineId: user.airlineId };
-    if (!this.isAirlineStaff(user)) {
-      where.reporterId = user.id;
-    }
-    return where;
+    return { airlineId: user.airlineId, reporterId: user.id };
   }
 
-  private async getAccessibleClaim(id: string, user: AuthUser) {
-    const claim = await prisma.claim.findUnique({
-      where: { id },
+  private async getAccessibleClaim(idOrNumber: string, user: AuthUser) {
+    await this.ensureMappings();
+    const normalized = idOrNumber.trim().toUpperCase();
+    const claim = await prisma.claim.findFirst({
+      where: {
+        OR: [{ id: idOrNumber }, { number: { equals: normalized, mode: 'insensitive' } }],
+      },
       include: claimInclude,
     });
 
@@ -65,10 +98,7 @@ export class ClaimService {
     }
 
     if (!this.isArts(user)) {
-      if (!user.airlineId || claim.airlineId !== user.airlineId) {
-        throw new HttpError('Access denied to this claim', 403);
-      }
-      if (!this.isAirlineStaff(user) && claim.reporterId !== user.id) {
+      if (!user.airlineId || claim.airlineId !== user.airlineId || claim.reporterId !== user.id) {
         throw new HttpError('Access denied to this claim', 403);
       }
     }
@@ -76,35 +106,83 @@ export class ClaimService {
     return claim;
   }
 
-  private serialize(claim: Prisma.ClaimGetPayload<{ include: typeof claimInclude }>, user: AuthUser) {
-    return serializeClaim(claim, { includeInternalEvents: this.isArts(user) });
-  }
-
   async list(
     user: AuthUser,
     filters: {
       status?: ApiClaimStatus;
+      estado?: string;
       type?: ApiClaimType;
       q?: string;
       page: number;
       pageSize: number;
       airlineId?: string;
-    }
+      dateFrom?: string;
+      dateTo?: string;
+      cursor?: string;
+      limit: number;
+    },
+    mode: 'arts' | 'mine' = 'mine'
   ) {
-    const where: Prisma.ClaimWhereInput = {
-      ...this.tenantWhere(user, filters.airlineId),
-    };
+    await this.ensureMappings();
+    if (mode === 'arts' && !this.isArts(user)) {
+      throw new HttpError('Only ARTS can list claims across airlines', 403);
+    }
+
+    const where: Prisma.ClaimWhereInput =
+      mode === 'arts' ? this.tenantWhere(user, filters.airlineId) : this.tenantWhere(user);
 
     if (filters.status) where.status = statusFromApi[filters.status];
+    if (filters.estado) {
+      const mapped = visibleStatusesForCode(filters.estado.trim().toLowerCase());
+      where.status = mapped.length ? { in: mapped } : { in: [] };
+    }
     if (filters.type) where.type = typeFromApi[filters.type];
+    if (filters.dateFrom || filters.dateTo) {
+      where.createdAt = {};
+      if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);
+      if (filters.dateTo) {
+        const end = new Date(filters.dateTo);
+        end.setHours(23, 59, 59, 999);
+        where.createdAt.lte = end;
+      }
+    }
     if (filters.q?.trim()) {
-      const q = filters.q.trim();
+      const q = filters.q.trim().toUpperCase();
       where.OR = [
+        { number: { equals: q, mode: 'insensitive' } },
         { number: { contains: q, mode: 'insensitive' } },
-        { registration: { contains: q, mode: 'insensitive' } },
-        { fullName: { contains: q, mode: 'insensitive' } },
-        { location: { contains: q, mode: 'insensitive' } },
       ];
+    }
+
+    if (mode === 'mine') {
+      const limit = filters.limit;
+      const cursorWhere: Prisma.ClaimWhereInput = { ...where };
+      if (filters.cursor) {
+        const [iso, id] = filters.cursor.split('|');
+        const cursorDate = new Date(iso);
+        cursorWhere.AND = [
+          {
+            OR: [
+              { createdAt: { lt: cursorDate } },
+              { AND: [{ createdAt: cursorDate }, { id: { lt: id } }] },
+            ],
+          },
+        ];
+      }
+      const rows = await prisma.claim.findMany({
+        where: cursorWhere,
+        include: claimInclude,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+      });
+      const hasMore = rows.length > limit;
+      const pageRows = hasMore ? rows.slice(0, limit) : rows;
+      const last = pageRows[pageRows.length - 1];
+      return {
+        kind: 'mine' as const,
+        items: pageRows.map((claim) => serializeMineItem(claim)),
+        nextCursor: hasMore && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
+      };
     }
 
     const skip = (filters.page - 1) * filters.pageSize;
@@ -120,6 +198,7 @@ export class ClaimService {
     ]);
 
     return {
+      kind: 'arts' as const,
       items: claims.map((claim) => this.serialize(claim, user)),
       page: filters.page,
       pageSize: filters.pageSize,
@@ -133,7 +212,22 @@ export class ClaimService {
     return this.serialize(claim, user);
   }
 
+  async listTypes() {
+    const types = await prisma.claimTypeConfig.findMany({
+      where: { active: true },
+      orderBy: { label: 'asc' },
+    });
+    return types.map((type) => ({
+      type: typeToApi[type.type],
+      code: type.code,
+      label: type.label,
+      description: type.description,
+      fields: type.fields,
+    }));
+  }
+
   async create(input: ClaimFormInput, user: AuthUser, idempotencyKey?: string) {
+    await this.ensureMappings();
     const airlineId = this.isArts(user) ? input.airlineId : user.airlineId;
     if (!airlineId) {
       throw new HttpError(
@@ -149,10 +243,17 @@ export class ClaimService {
       throw new HttpError('Airline not found', 404);
     }
 
+    const typeExists = await prisma.claimTypeConfig.findUnique({
+      where: { type: typeFromApi[input.type] },
+    });
+    if (!typeExists) {
+      throw new HttpError('Invalid claim type', 400);
+    }
+
     const key = idempotencyKey || input.idempotencyKey;
     if (key) {
-      const existing = await prisma.claim.findUnique({
-        where: { idempotencyKey: key },
+      const existing = await prisma.claim.findFirst({
+        where: { airlineId, idempotencyKey: key },
         include: claimInclude,
       });
       if (existing) {
@@ -166,50 +267,59 @@ export class ClaimService {
     const formData = formToClaimData(input);
     const attachments = input.attachments ?? [];
 
-    const claim = await prisma.$transaction(async (tx) => {
-      const year = new Date().getFullYear();
-      const sequence = await tx.claimSequence.upsert({
-        where: { year },
-        create: { year, lastNumber: 1 },
-        update: { lastNumber: { increment: 1 } },
-      });
-      const number = `ARTS-${year}-${String(sequence.lastNumber).padStart(6, '0')}`;
+    let claim;
+    try {
+      claim = await prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<{ n: bigint }[]>`
+          SELECT nextval('claim_readable_id_seq')::bigint AS n
+        `;
+        const number = `ARTS-${String(rows[0].n).padStart(6, '0')}`;
 
-      return tx.claim.create({
-        data: {
-          ...formData,
-          number,
-          status: 'OPEN',
-          airlineId,
-          reporterId: user.id,
-          idempotencyKey: key || null,
-          attachments: attachments.length
-            ? {
-                create: attachments.map((file) => ({
-                  name: file.name,
-                  sizeLabel: file.sizeLabel ?? null,
-                  mimeType: file.mimeType ?? null,
-                  url: file.url ?? null,
-                  isPhoto: file.isPhoto ?? false,
-                })),
-              }
-            : undefined,
-          events: {
-            create: {
-              status: 'OPEN',
-              title: 'Claim received',
-              note: 'The claim was submitted from the app.',
-              createdById: user.id,
+        return tx.claim.create({
+          data: {
+            ...formData,
+            number,
+            status: 'OPEN',
+            airlineId,
+            reporterId: user.id,
+            idempotencyKey: key || null,
+            attachments: attachments.length
+              ? {
+                  create: attachments.map((file) => ({
+                    name: file.name,
+                    sizeLabel: file.sizeLabel ?? null,
+                    mimeType: file.mimeType ?? null,
+                    url: file.url ?? null,
+                    storagePath: null,
+                    isPhoto: file.isPhoto ?? false,
+                  })),
+                }
+              : undefined,
+            events: {
+              create: {
+                fromStatus: null,
+                toStatus: 'OPEN',
+                status: 'OPEN',
+                title: 'Claim received',
+                createdById: user.id,
+              },
             },
           },
-        },
-        include: claimInclude,
+          include: claimInclude,
+        });
       });
-    });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' && key) {
+        const existing = await prisma.claim.findFirst({
+          where: { airlineId, idempotencyKey: key },
+          include: claimInclude,
+        });
+        if (existing) return this.serialize(existing, user);
+      }
+      throw error;
+    }
 
-    void this.sendCreateEmails(claim).catch((error) => {
-      console.error('Claim email notification failed:', error);
-    });
+    void this.sendCreateEmails(claim).catch(() => undefined);
 
     return this.serialize(claim, user);
   }
@@ -269,13 +379,13 @@ export class ClaimService {
     };
 
     const formData = formToClaimData(merged);
-    const nextStatus =
+    const nextStatus: ClaimStatus =
       existing.status === 'AWAITING_YOU' && existing.reporterId === user.id && !this.isArts(user)
         ? 'IN_REVIEW'
         : existing.status;
 
     const updated = await prisma.claim.update({
-      where: { id },
+      where: { id: existing.id },
       data: {
         ...formData,
         status: nextStatus,
@@ -283,9 +393,10 @@ export class ClaimService {
           nextStatus !== existing.status
             ? {
                 create: {
+                  fromStatus: existing.status,
+                  toStatus: nextStatus,
                   status: nextStatus,
                   title: statusLabel[nextStatus],
-                  note: 'Additional information submitted by the claimant.',
                   createdById: user.id,
                 },
               }
@@ -299,7 +410,7 @@ export class ClaimService {
 
   async updateStatus(
     id: string,
-    payload: { status: ApiClaimStatus; note?: string; internal?: boolean },
+    payload: { status: ApiClaimStatus; expectedStatus: ApiClaimStatus; note?: string },
     user: AuthUser
   ) {
     if (!this.isArts(user)) {
@@ -307,27 +418,56 @@ export class ClaimService {
     }
 
     const existing = await this.getAccessibleClaim(id, user);
+    const expected = statusFromApi[payload.expectedStatus];
     const nextStatus = statusFromApi[payload.status];
 
-    if (existing.status === nextStatus && !payload.note) {
+    if (existing.status !== expected) {
+      throw new HttpError('Claim status was changed by another user', 409, {
+        currentStatus: existing.status,
+        claim: this.serialize(existing, user),
+      });
+    }
+
+    if (existing.status === nextStatus) {
       return this.serialize(existing, user);
     }
 
-    const updated = await prisma.claim.update({
-      where: { id },
-      data: {
-        status: nextStatus,
-        events: {
-          create: {
-            status: nextStatus,
-            title: statusLabel[nextStatus],
-            note: payload.note ?? null,
-            internal: payload.internal ?? false,
+    if (!ALLOWED_TRANSITIONS[existing.status].includes(nextStatus)) {
+      throw new HttpError('Status transition is not allowed', 400, {
+        from: existing.status,
+        to: nextStatus,
+        allowed: ALLOWED_TRANSITIONS[existing.status],
+      });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const event = await tx.claimEvent.create({
+        data: {
+          claimId: existing.id,
+          fromStatus: existing.status,
+          toStatus: nextStatus,
+          status: nextStatus,
+          title: statusLabel[nextStatus],
+          createdById: user.id,
+        },
+      });
+
+      if (payload.note?.trim()) {
+        await tx.claimInternalNote.create({
+          data: {
+            claimId: existing.id,
+            eventId: event.id,
+            body: payload.note.trim(),
             createdById: user.id,
           },
-        },
-      },
-      include: claimInclude,
+        });
+      }
+
+      return tx.claim.update({
+        where: { id: existing.id },
+        data: { status: nextStatus },
+        include: claimInclude,
+      });
     });
 
     return this.serialize(updated, user);
@@ -356,7 +496,7 @@ export class ClaimService {
 
     await prisma.claimAttachment.createMany({
       data: attachments.map((file) => ({
-        claimId: id,
+        claimId: existing.id,
         name: file.name,
         sizeLabel: file.sizeLabel ?? null,
         mimeType: file.mimeType ?? null,
@@ -365,8 +505,34 @@ export class ClaimService {
       })),
     });
 
-    const claim = await this.getAccessibleClaim(id, user);
+    const claim = await this.getAccessibleClaim(existing.id, user);
     return this.serialize(claim, user);
+  }
+
+  async signedAttachmentUrl(claimId: string, attachmentId: string, user: AuthUser, requestHost: string) {
+    const claim = await this.getAccessibleClaim(claimId, user);
+    const attachment = claim.attachments.find((file) => file.id === attachmentId);
+    if (!attachment) {
+      throw new HttpError('Attachment not found', 404);
+    }
+    const { token, expiresAt } = signAttachmentAccess({ attachmentId, userId: user.id });
+    const url = `${requestHost}/api/claims/attachments/${attachmentId}/download?token=${token}`;
+    return { url, expiresAt: expiresAt.toISOString() };
+  }
+
+  async downloadAttachment(attachmentId: string, token: string) {
+    const payload = verifyAttachmentAccess(token);
+    if (!payload || payload.attachmentId !== attachmentId) {
+      throw new HttpError('Signed URL is invalid or expired', 403);
+    }
+    const attachment = await prisma.claimAttachment.findUnique({
+      where: { id: attachmentId },
+      include: { claim: { select: { id: true, airlineId: true, reporterId: true } } },
+    });
+    if (!attachment) {
+      throw new HttpError('Attachment not found', 404);
+    }
+    return attachment;
   }
 
   async removeAttachment(claimId: string, attachmentId: string, user: AuthUser) {
@@ -385,7 +551,7 @@ export class ClaimService {
     }
 
     await prisma.claimAttachment.delete({ where: { id: attachmentId } });
-    const claim = await this.getAccessibleClaim(claimId, user);
+    const claim = await this.getAccessibleClaim(existing.id, user);
     return this.serialize(claim, user);
   }
 
@@ -398,31 +564,96 @@ export class ClaimService {
       throw new HttpError('Only open claims can be deleted by the reporter', 403);
     }
 
-    await prisma.claim.delete({ where: { id } });
+    await prisma.claim.delete({ where: { id: existing.id } });
     return true;
+  }
+
+  private async deliverEmail(params: {
+    claimId: string;
+    recipient: string;
+    kind: string;
+    send: () => Promise<{ ok: boolean; error?: string }>;
+  }) {
+    const maxAttempts = 3;
+    let attempts = 0;
+    let lastError: string | undefined;
+    let success = false;
+
+    while (shouldRetryEmail(attempts, maxAttempts) && !success) {
+      attempts += 1;
+      const result = await params.send();
+      success = result.ok;
+      lastError = result.error;
+      if (!success && shouldRetryEmail(attempts, maxAttempts)) {
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (attempts - 1)));
+      }
+    }
+
+    await prisma.claimEmailDelivery.create({
+      data: {
+        claimId: params.claimId,
+        recipient: params.recipient,
+        kind: params.kind,
+        success,
+        error: success ? null : lastError ?? 'Unknown error',
+        attempts,
+      },
+    });
   }
 
   private async sendCreateEmails(
     claim: Prisma.ClaimGetPayload<{ include: typeof claimInclude }>
   ) {
-    await emailService.sendClaimAcknowledgement({
-      to: claim.reporterEmail,
-      reporterName: claim.fullName,
-      claimNumber: claim.number,
-      claimType: typeToApi[claim.type],
+    await this.deliverEmail({
+      claimId: claim.id,
+      recipient: claim.reporterEmail,
+      kind: 'acknowledgement',
+      send: () =>
+        emailService.sendClaimAcknowledgement({
+          to: claim.reporterEmail,
+          reporterName: claim.fullName,
+          claimNumber: claim.number,
+          claimType: typeToApi[claim.type],
+          submittedAtLabel: formatClaimTimestamp(claim.createdAt),
+        }),
     });
 
-    const artsInbox = process.env.ARTS_CLAIMS_INBOX;
-    if (artsInbox) {
-      await emailService.sendClaimArtsNotification({
-        to: artsInbox,
-        claimNumber: claim.number,
-        claimType: typeToApi[claim.type],
-        reporterName: claim.fullName,
-        reporterEmail: claim.reporterEmail,
-        airline: claim.airlineLabel,
-        location: claim.location,
-        description: claim.description,
+    const recipients = await prisma.claimRecipient.findMany({
+      where: { airlineId: claim.airlineId, active: true },
+    });
+
+    if (!recipients.length) {
+      await prisma.claimEmailDelivery.create({
+        data: {
+          claimId: claim.id,
+          recipient: '(none)',
+          kind: 'arts_notification',
+          success: false,
+          error: `No claim recipients configured for airline ${claim.airlineId}`,
+          attempts: 0,
+        },
+      });
+      return;
+    }
+
+    const portalUrl = portalClaimUrl(claim.number);
+    for (const recipient of recipients) {
+      await this.deliverEmail({
+        claimId: claim.id,
+        recipient: recipient.email,
+        kind: 'arts_notification',
+        send: () =>
+          emailService.sendClaimArtsNotification({
+            to: recipient.email,
+            claimNumber: claim.number,
+            claimType: typeToApi[claim.type],
+            reporterName: claim.fullName,
+            reporterEmail: claim.reporterEmail,
+            airline: claim.airlineLabel,
+            location: claim.location,
+            description: claim.description,
+            portalUrl,
+          }),
       });
     }
   }

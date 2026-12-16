@@ -169,7 +169,8 @@ export class EmailService {
     reporterName: string;
     claimNumber: string;
     claimType: string;
-  }): Promise<void> {
+    submittedAtLabel: string;
+  }): Promise<{ ok: boolean; error?: string }> {
     try {
       const { error } = await resend.emails.send({
         from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
@@ -181,15 +182,15 @@ export class EmailService {
             <p>Hello ${params.reporterName},</p>
             <p>Your ${params.claimType} claim was submitted successfully.</p>
             <p><strong>Claim number:</strong> ${params.claimNumber}</p>
-            <p>Status: <strong>Open</strong>. ARTS will review it and contact you if more information is needed.</p>
+            <p><strong>Submitted:</strong> ${params.submittedAtLabel}</p>
+            <p>Status: <strong>Recibido</strong>. ARTS will review it and contact you if more information is needed.</p>
           </div>
         `,
       });
-      if (error) {
-        console.error('Error sending claim acknowledgement:', error);
-      }
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
     } catch (error) {
-      console.error('Claim acknowledgement email error:', error);
+      return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
     }
   }
 
@@ -202,7 +203,8 @@ export class EmailService {
     airline: string;
     location: string;
     description?: string | null;
-  }): Promise<void> {
+    portalUrl: string;
+  }): Promise<{ ok: boolean; error?: string }> {
     try {
       const { error } = await resend.emails.send({
         from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
@@ -217,14 +219,14 @@ export class EmailService {
             <p><strong>Reporter:</strong> ${params.reporterName} (${params.reporterEmail})</p>
             <p><strong>Location:</strong> ${params.location}</p>
             ${params.description ? `<p><strong>Description:</strong> ${params.description}</p>` : ''}
+            <p><a href="${params.portalUrl}">Open claim in the ARTS portal</a> (login required)</p>
           </div>
         `,
       });
-      if (error) {
-        console.error('Error sending ARTS claim notification:', error);
-      }
+      if (error) return { ok: false, error: error.message };
+      return { ok: true };
     } catch (error) {
-      console.error('ARTS claim notification email error:', error);
+      return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
     }
   }
 }

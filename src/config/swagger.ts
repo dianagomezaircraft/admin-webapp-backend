@@ -17,7 +17,7 @@ const options = {
       },
     },
     tags: [
-      { name: 'Claims', description: 'Claims Light: report, list, update, attachments and status timeline' },
+      { name: 'Claims', description: 'Claims Light: app + ARTS portal under /api/claims (role SUPER_ADMIN for inbox, status and recipients)' },
       { name: 'Airline', description: 'Airline tenants' },
     ],
     servers: [
@@ -413,11 +413,19 @@ const options = {
         },
         ClaimStatusUpdate: {
           type: 'object',
-          required: ['status'],
+          required: ['status', 'expectedStatus'],
           properties: {
             status: { $ref: '#/components/schemas/ClaimStatus' },
-            note: { type: 'string', nullable: true },
-            internal: { type: 'boolean', default: false },
+            expectedStatus: {
+              $ref: '#/components/schemas/ClaimStatus',
+              description: 'Current status known by the client. Mismatch returns 409.',
+            },
+            note: {
+              type: 'string',
+              nullable: true,
+              maxLength: 2000,
+              description: 'Internal ARTS note. Never returned to airline clients.',
+            },
           },
         },
         ClaimAttachmentsBody: {
