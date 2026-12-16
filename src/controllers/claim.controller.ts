@@ -17,18 +17,25 @@ import { HttpError } from '../utils/http-error';
 function fieldErrors(error: ZodError) {
   const errors: Record<string, string> = {};
   for (const issue of error.issues) {
-    const key = issue.path.join('.') || 'form';
+    const key = issue.path.length ? issue.path.join('.') : 'body';
     if (!errors[key]) errors[key] = issue.message;
   }
   return errors;
 }
 
+function validationSummary(errors: Record<string, string>) {
+  const fields = Object.keys(errors);
+  const details = fields.map((field) => `${field}: ${errors[field]}`).join('; ');
+  return `Validation failed (${fields.length} field${fields.length === 1 ? '' : 's'}). ${details}`;
+}
+
 function handleError(res: Response, error: unknown, fallback: string) {
   if (error instanceof ZodError) {
+    const errors = fieldErrors(error);
     return res.status(400).json({
       success: false,
-      error: 'Validation failed',
-      errors: fieldErrors(error),
+      error: validationSummary(errors),
+      errors,
     });
   }
 

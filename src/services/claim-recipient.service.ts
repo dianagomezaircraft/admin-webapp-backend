@@ -36,7 +36,10 @@ export class ClaimRecipientService {
       where: { airlineId_email: { airlineId: data.airlineId, email } },
     });
     if (duplicate) {
-      throw new HttpError('This email is already a recipient for the airline', 400);
+      throw new HttpError(
+        `The email "${email}" is already a recipient for this airline. Use a different address or edit the existing recipient`,
+        400
+      );
     }
 
     return prisma.claimRecipient.create({
@@ -67,7 +70,10 @@ export class ClaimRecipientService {
         where: { airlineId_email: { airlineId, email } },
       });
       if (duplicate) {
-        throw new HttpError('This email is already a recipient for the airline', 400);
+        throw new HttpError(
+        `The email "${email}" is already a recipient for this airline. Use a different address or edit the existing recipient`,
+        400
+      );
       }
     }
 

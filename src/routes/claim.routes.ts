@@ -50,7 +50,14 @@ router.get('/types', (req, res) => claimController.listTypes(req, res));
  *   post:
  *     tags: [Claims]
  *     summary: Create a recipient (ARTS only)
+ *     description: Required body fields are airlineId (UUID) and email. Duplicate email on the same airline returns 400.
  *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ClaimRecipient'
  */
 router.get('/recipients', requireArts, (req, res) => claimController.listRecipients(req, res));
 router.post('/recipients', requireArts, (req, res) => claimController.createRecipient(req, res));
@@ -125,6 +132,22 @@ router.get('/:id', (req, res) => claimController.getById(req, res));
  *   post:
  *     tags: [Claims]
  *     summary: Submit a claim
+ *     description: |
+ *       **Common required fields:** type, fullName, airline, email, phone, date, time, location.
+ *
+ *       **incident also requires:** category, registration, aircraftType, description, damageOccurred, injuriesOccurred, authoritiesNotified
+ *       (and damageDescription if damageOccurred is true).
+ *
+ *       **majorLoss also requires:** category, registration, aircraftType, aircraftStatus, description, thirdPartyInvolved, authoritiesNotified
+ *       (and thirdPartyName if thirdPartyInvolved is true).
+ *
+ *       **injuries also requires:** injuredRole, numberInjured, severity, description, medicalAttention, authoritiesNotified
+ *       (and hospital if medicalAttention is true).
+ *
+ *       **liability also requires:** thirdPartyName, claimDamage, writtenClaim, legalAction, authoritiesNotified.
+ *
+ *       Invalid or incomplete bodies return 400 with `error` (summary in English) and `errors` (map of field → reason).
+ *       SUPER_ADMIN must also send airlineId.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: header
@@ -147,6 +170,12 @@ router.put('/:id', (req, res) => claimController.update(req, res));
  *   patch:
  *     tags: [Claims]
  *     summary: Change status (ARTS only) with expectedStatus and optional internal note
+ *     description: |
+ *       Required: `status` (new value) and `expectedStatus` (current value you last read).
+ *       Optional: `note` (internal, max 2000 characters, never returned to airline clients).
+ *       Allowed transitions: open → inReview; inReview → awaitingYou | settled | closed;
+ *       awaitingYou → inReview | settled | closed; settled → closed; closed has none.
+ *       Wrong expectedStatus returns 409. Airline tokens return 403.
  *     security: [{ bearerAuth: [] }]
  *     requestBody:
  *       required: true

@@ -12,44 +12,71 @@ export const apiClaimStatuses = [
 export type ApiClaimType = (typeof apiClaimTypes)[number];
 export type ApiClaimStatus = (typeof apiClaimStatuses)[number];
 
+const TYPE_LIST = apiClaimTypes.join(', ');
+const STATUS_LIST = apiClaimStatuses.join(', ');
+
 const emptyToUndefined = (value: unknown) => {
   if (value === '' || value === null) return undefined;
   return value;
 };
 
-const optionalString = z.preprocess(emptyToUndefined, z.string().trim().max(500).optional());
-const optionalText = z.preprocess(emptyToUndefined, z.string().trim().max(8000).optional());
-const requiredString = z.string().trim().min(1).max(500);
-const optionalBoolean = z.boolean().optional().nullable();
+const reqStr = (label: string) =>
+  z
+    .string({ error: `${label} is required and must be a string` })
+    .trim()
+    .min(1, `${label} cannot be empty`)
+    .max(500, `${label} must be 500 characters or fewer`);
+
+const optionalString = z.preprocess(
+  emptyToUndefined,
+  z.string().trim().max(500, 'This field must be 500 characters or fewer').optional()
+);
+const optionalText = z.preprocess(
+  emptyToUndefined,
+  z.string().trim().max(8000, 'This field must be 8000 characters or fewer').optional()
+);
+const optionalBoolean = z.boolean({ error: 'This field must be true or false' }).optional().nullable();
 
 const attachmentSchema = z.object({
-  name: requiredString,
+  name: reqStr('Attachment name'),
   sizeLabel: optionalString,
   mimeType: optionalString,
-  url: z.preprocess(emptyToUndefined, z.string().url().optional()),
-  isPhoto: z.boolean().optional().default(false),
+  url: z.preprocess(
+    emptyToUndefined,
+    z.string().url('Attachment url must be a valid URL (for example https://...)').optional()
+  ),
+  isPhoto: z.boolean({ error: 'isPhoto must be true or false' }).optional().default(false),
 });
 
 const dateSchema = z.preprocess((value) => {
   if (value instanceof Date) return value;
-  if (typeof value === 'string' && value.trim()) return new Date(value);
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return parsed;
+  }
   return value;
-}, z.date());
+}, z.date({ error: 'date is required. Use an ISO date such as 2026-11-28' }));
 
 const timeSchema = z
-  .string()
+  .string({ error: 'time is required and must be a string' })
   .trim()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be HH:mm');
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be 24-hour HH:mm (for example 14:30)');
 
 export const claimFormBaseSchema = z.object({
-  type: z.enum(apiClaimTypes),
-  fullName: requiredString,
-  airline: requiredString,
-  email: z.string().trim().email(),
-  phone: requiredString,
+  type: z.enum(apiClaimTypes, {
+    error: `type is required and must be one of: ${TYPE_LIST}`,
+  }),
+  fullName: reqStr('fullName'),
+  airline: reqStr('airline'),
+  email: z
+    .string({ error: 'email is required and must be a string' })
+    .trim()
+    .email('email must be a valid address (for example name@airline.com)'),
+  phone: reqStr('phone'),
   date: dateSchema,
   time: timeSchema,
-  location: requiredString,
+  location: reqStr('location'),
   policyNumber: optionalString,
   category: optionalString,
   registration: optionalString,
@@ -88,107 +115,186 @@ export const claimFormBaseSchema = z.object({
 });
 
 export const claimFormSchema = claimFormBaseSchema.superRefine((data, ctx) => {
-    const missing = (path: string, message: string) =>
-      ctx.addIssue({ code: 'custom', path: [path], message });
+  const missing = (path: string, message: string) =>
+    ctx.addIssue({ code: 'custom', path: [path], message });
 
-    const requireValue = (path: keyof typeof data, message: string) => {
-      const value = data[path];
-      if (value === undefined || value === null || value === '') {
-        missing(path, message);
-      }
-    };
-
-    const requireBool = (path: keyof typeof data, message: string) => {
-      if (typeof data[path] !== 'boolean') {
-        missing(path, message);
-      }
-    };
-
-    if (data.type === 'majorLoss') {
-      requireValue('category', 'Category is required');
-      requireValue('registration', 'Registration is required');
-      requireValue('aircraftType', 'Aircraft type is required');
-      requireValue('aircraftStatus', 'Aircraft status is required');
-      if (!data.description) missing('description', 'Describe the damage');
-      requireBool('thirdPartyInvolved', 'Answer whether a third party was involved');
-      requireBool('authoritiesNotified', 'Answer whether authorities were notified');
-      if (data.thirdPartyInvolved === true) {
-        requireValue('thirdPartyName', 'Third party name is required');
-      }
+  const requireValue = (path: keyof typeof data, message: string) => {
+    const value = data[path];
+    if (value === undefined || value === null || value === '') {
+      missing(path, message);
     }
+  };
 
-    if (data.type === 'incident') {
-      requireValue('category', 'Category is required');
-      requireValue('registration', 'Registration is required');
-      requireValue('aircraftType', 'Aircraft type is required');
-      if (!data.description) missing('description', 'Describe what happened');
-      requireBool('damageOccurred', 'Answer whether there was damage');
-      if (data.damageOccurred === true && !data.damageDescription) {
-        missing('damageDescription', 'Describe the damage');
-      }
-      requireBool('injuriesOccurred', 'Answer whether there were injuries');
-      requireBool('authoritiesNotified', 'Answer whether authorities were notified');
+  const requireBool = (path: keyof typeof data, message: string) => {
+    if (typeof data[path] !== 'boolean') {
+      missing(path, message);
     }
+  };
 
-    if (data.type === 'injuries') {
-      requireValue('injuredRole', 'Injured person role is required');
-      requireValue('numberInjured', 'Number of injured people is required');
-      requireValue('severity', 'Severity is required');
-      if (!data.description) missing('description', 'Describe the injuries');
-      requireBool('medicalAttention', 'Answer whether medical attention was given');
-      if (data.medicalAttention === true) {
-        requireValue('hospital', 'Hospital is required');
-      }
-      requireBool('authoritiesNotified', 'Answer whether authorities were notified');
+  if (data.type === 'majorLoss') {
+    requireValue(
+      'category',
+      'category is required for a majorLoss claim (for example Hull - serious damage, Catastrophe, Total loss, Other)'
+    );
+    requireValue('registration', 'registration is required for a majorLoss claim (aircraft tail number)');
+    requireValue('aircraftType', 'aircraftType is required for a majorLoss claim');
+    requireValue(
+      'aircraftStatus',
+      'aircraftStatus is required for a majorLoss claim (Damaged - not airworthy, Damaged - airworthy, or Unknown)'
+    );
+    if (!data.description) {
+      missing('description', 'description is required for a majorLoss claim. Describe the damage');
     }
+    requireBool(
+      'thirdPartyInvolved',
+      'thirdPartyInvolved is required for a majorLoss claim. Send true or false'
+    );
+    requireBool(
+      'authoritiesNotified',
+      'authoritiesNotified is required for a majorLoss claim. Send true or false'
+    );
+    if (data.thirdPartyInvolved === true) {
+      requireValue(
+        'thirdPartyName',
+        'thirdPartyName is required when thirdPartyInvolved is true'
+      );
+    }
+  }
 
-    if (data.type === 'liability') {
-      requireValue('thirdPartyName', 'Third party name is required');
-      if (!data.claimDamage) missing('claimDamage', 'Describe the damage or loss');
-      requireBool('writtenClaim', 'Answer whether a written claim was received');
-      requireBool('legalAction', 'Answer whether legal action was taken');
-      requireBool('authoritiesNotified', 'Answer whether authorities were notified');
+  if (data.type === 'incident') {
+    requireValue(
+      'category',
+      'category is required for an incident claim (Ground collision, Foreign object damage, Bird strike, Weather, or Other)'
+    );
+    requireValue('registration', 'registration is required for an incident claim (aircraft tail number)');
+    requireValue('aircraftType', 'aircraftType is required for an incident claim');
+    if (!data.description) {
+      missing('description', 'description is required for an incident claim. Describe what happened');
     }
-  });
+    requireBool(
+      'damageOccurred',
+      'damageOccurred is required for an incident claim. Send true or false'
+    );
+    if (data.damageOccurred === true && !data.damageDescription) {
+      missing(
+        'damageDescription',
+        'damageDescription is required when damageOccurred is true. Describe the damage'
+      );
+    }
+    requireBool(
+      'injuriesOccurred',
+      'injuriesOccurred is required for an incident claim. Send true or false'
+    );
+    requireBool(
+      'authoritiesNotified',
+      'authoritiesNotified is required for an incident claim. Send true or false'
+    );
+  }
+
+  if (data.type === 'injuries') {
+    requireValue(
+      'injuredRole',
+      'injuredRole is required for an injuries claim (Passenger, Crew, Ground staff, or Third party)'
+    );
+    requireValue('numberInjured', 'numberInjured is required for an injuries claim');
+    requireValue('severity', 'severity is required for an injuries claim (Minor, Serious, or Fatal)');
+    if (!data.description) {
+      missing('description', 'description is required for an injuries claim. Describe the injuries');
+    }
+    requireBool(
+      'medicalAttention',
+      'medicalAttention is required for an injuries claim. Send true or false'
+    );
+    if (data.medicalAttention === true) {
+      requireValue('hospital', 'hospital is required when medicalAttention is true');
+    }
+    requireBool(
+      'authoritiesNotified',
+      'authoritiesNotified is required for an injuries claim. Send true or false'
+    );
+  }
+
+  if (data.type === 'liability') {
+    requireValue('thirdPartyName', 'thirdPartyName is required for a liability claim');
+    if (!data.claimDamage) {
+      missing('claimDamage', 'claimDamage is required for a liability claim. Describe the damage or loss');
+    }
+    requireBool(
+      'writtenClaim',
+      'writtenClaim is required for a liability claim. Send true or false (was a written claim received?)'
+    );
+    requireBool(
+      'legalAction',
+      'legalAction is required for a liability claim. Send true or false'
+    );
+    requireBool(
+      'authoritiesNotified',
+      'authoritiesNotified is required for a liability claim. Send true or false'
+    );
+  }
+});
 
 export const updateClaimSchema = claimFormBaseSchema.partial();
 
 export const updateClaimStatusSchema = z.object({
-  status: z.enum(apiClaimStatuses),
-  expectedStatus: z.enum(apiClaimStatuses),
+  status: z.enum(apiClaimStatuses, {
+    error: `status is required and must be one of: ${STATUS_LIST}`,
+  }),
+  expectedStatus: z.enum(apiClaimStatuses, {
+    error: `expectedStatus is required (the current status you last read) and must be one of: ${STATUS_LIST}`,
+  }),
   note: z.preprocess(
     emptyToUndefined,
-    z.string().trim().max(2000).optional()
+    z.string().trim().max(2000, 'note must be 2000 characters or fewer').optional()
   ),
 });
 
 export const listClaimsQuerySchema = z.object({
-  status: z.enum(apiClaimStatuses).optional(),
+  status: z
+    .enum(apiClaimStatuses, { error: `status must be one of: ${STATUS_LIST}` })
+    .optional(),
   estado: z.string().trim().optional(),
-  type: z.enum(apiClaimTypes).optional(),
+  type: z.enum(apiClaimTypes, { error: `type must be one of: ${TYPE_LIST}` }).optional(),
   q: z.string().trim().optional(),
-  page: z.coerce.number().int().min(1).optional().default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).optional().default(20),
-  airlineId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1, 'page must be an integer of 1 or greater').optional().default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1, 'pageSize must be at least 1')
+    .max(100, 'pageSize cannot be greater than 100')
+    .optional()
+    .default(20),
+  airlineId: z.string().uuid('airlineId must be a UUID').optional(),
   dateFrom: z.string().trim().optional(),
   dateTo: z.string().trim().optional(),
   cursor: z.string().trim().optional(),
-  limit: z.coerce.number().int().min(1).max(50).optional().default(10),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1, 'limit must be at least 1')
+    .max(50, 'limit cannot be greater than 50')
+    .optional()
+    .default(10),
 });
 
 export const recipientSchema = z.object({
-  airlineId: z.string().uuid(),
-  email: z.string().trim().email(),
+  airlineId: z.string({ error: 'airlineId is required' }).uuid('airlineId must be a UUID'),
+  email: z
+    .string({ error: 'email is required' })
+    .trim()
+    .email('email must be a valid address (for example ana@airline.com)'),
   name: optionalString,
-  active: z.boolean().optional(),
+  active: z.boolean({ error: 'active must be true or false' }).optional(),
 });
 
 export const updateRecipientSchema = recipientSchema.partial().extend({
-  email: z.string().trim().email().optional(),
+  email: z.string().trim().email('email must be a valid address (for example ana@airline.com)').optional(),
 });
 
 export const addAttachmentsSchema = z.object({
-  attachments: z.array(attachmentSchema).min(1),
+  attachments: z
+    .array(attachmentSchema, { error: 'attachments must be an array' })
+    .min(1, 'Send at least one attachment in the attachments array'),
 });
 
 export type ClaimFormInput = z.infer<typeof claimFormSchema>;

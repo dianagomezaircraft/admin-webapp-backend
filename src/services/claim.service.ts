@@ -94,12 +94,15 @@ export class ClaimService {
     });
 
     if (!claim) {
-      throw new HttpError('Claim not found', 404);
+      throw new HttpError(`Claim not found for id or number "${idOrNumber}"`, 404);
     }
 
     if (!this.isArts(user)) {
       if (!user.airlineId || claim.airlineId !== user.airlineId || claim.reporterId !== user.id) {
-        throw new HttpError('Access denied to this claim', 403);
+        throw new HttpError(
+          'Access denied: airline users can only open claims they submitted for their own airline',
+          403
+        );
       }
     }
 
@@ -232,8 +235,8 @@ export class ClaimService {
     if (!airlineId) {
       throw new HttpError(
         this.isArts(user)
-          ? 'Airline ID is required for super admin'
-          : 'User must have an airline assigned',
+          ? 'airlineId is required in the body when SUPER_ADMIN creates a claim'
+          : 'The authenticated user has no airline assigned, so a claim cannot be created',
         400
       );
     }
@@ -247,7 +250,10 @@ export class ClaimService {
       where: { type: typeFromApi[input.type] },
     });
     if (!typeExists) {
-      throw new HttpError('Invalid claim type', 400);
+      throw new HttpError(
+        `Claim type "${input.type}" is not configured. Use GET /api/claims/types for the allowed values`,
+        400
+      );
     }
 
     const key = idempotencyKey || input.idempotencyKey;
@@ -258,7 +264,10 @@ export class ClaimService {
       });
       if (existing) {
         if (existing.reporterId !== user.id) {
-          throw new HttpError('Idempotency key already used', 409);
+          throw new HttpError(
+            'Idempotency key already used by another user for this airline. Send a new Idempotency-Key',
+            409
+          );
         }
         return this.serialize(existing, user);
       }
@@ -331,7 +340,10 @@ export class ClaimService {
       (existing.status === 'OPEN' || existing.status === 'AWAITING_YOU');
 
     if (!this.isArts(user) && !canEditAsReporter) {
-      throw new HttpError('This claim can no longer be edited', 403);
+      throw new HttpError(
+        `This claim cannot be edited in status "${existing.status}". The reporter may edit only while status is OPEN or AWAITING_YOU`,
+        403
+      );
     }
 
     const merged: ClaimFormInput = {
@@ -422,10 +434,15 @@ export class ClaimService {
     const nextStatus = statusFromApi[payload.status];
 
     if (existing.status !== expected) {
-      throw new HttpError('Claim status was changed by another user', 409, {
-        currentStatus: existing.status,
-        claim: this.serialize(existing, user),
-      });
+      throw new HttpError(
+        `Status conflict: the claim is currently "${existing.status}", but expectedStatus was "${expected}". Reload the claim and retry with the current status`,
+        409,
+        {
+          currentStatus: existing.status,
+          expectedStatus: expected,
+          claim: this.serialize(existing, user),
+        }
+      );
     }
 
     if (existing.status === nextStatus) {
@@ -433,11 +450,17 @@ export class ClaimService {
     }
 
     if (!ALLOWED_TRANSITIONS[existing.status].includes(nextStatus)) {
-      throw new HttpError('Status transition is not allowed', 400, {
-        from: existing.status,
-        to: nextStatus,
-        allowed: ALLOWED_TRANSITIONS[existing.status],
-      });
+      throw new HttpError(
+        `Status transition is not allowed: cannot change from "${existing.status}" to "${nextStatus}". Allowed next statuses: ${
+          ALLOWED_TRANSITIONS[existing.status].join(', ') || '(none; this status is final)'
+        }`,
+        400,
+        {
+          from: existing.status,
+          to: nextStatus,
+          allowed: ALLOWED_TRANSITIONS[existing.status],
+        }
+      );
     }
 
     const updated = await prisma.$transaction(async (tx) => {
@@ -491,7 +514,10 @@ export class ClaimService {
         (existing.status === 'OPEN' || existing.status === 'AWAITING_YOU'));
 
     if (!canAdd) {
-      throw new HttpError('Attachments cannot be added in the current status', 403);
+      throw new HttpError(
+        `Attachments cannot be added while the claim status is "${existing.status}". The reporter may add files only while OPEN or AWAITING_YOU`,
+        403
+      );
     }
 
     await prisma.claimAttachment.createMany({
@@ -523,7 +549,10 @@ export class ClaimService {
   async downloadAttachment(attachmentId: string, token: string) {
     const payload = verifyAttachmentAccess(token);
     if (!payload || payload.attachmentId !== attachmentId) {
-      throw new HttpError('Signed URL is invalid or expired', 403);
+      throw new HttpError(
+        'Signed URL is invalid or expired. Request a new URL with GET /api/claims/{id}/attachments/{attachmentId}/url',
+        403
+      );
     }
     const attachment = await prisma.claimAttachment.findUnique({
       where: { id: attachmentId },

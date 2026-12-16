@@ -283,8 +283,22 @@ const options = {
         },
         ClaimForm: {
           type: 'object',
-          description:
-            'Payload from the Flutter claim form (ClaimDraft). Common fields are always required. Type-specific fields are required according to the selected type.',
+          description: `
+Submit body for POST /api/claims. A 400 response lists each missing or invalid field in \`errors\`.
+
+**Always required (every type):** type, fullName, airline, email, phone, date (ISO date), time (HH:mm), location.
+
+**Required by type (in addition to the common fields):**
+- **incident:** category, registration, aircraftType, description, damageOccurred (boolean), injuriesOccurred (boolean), authoritiesNotified (boolean). If damageOccurred is true, damageDescription is also required.
+- **majorLoss:** category, registration, aircraftType, aircraftStatus, description, thirdPartyInvolved (boolean), authoritiesNotified (boolean). If thirdPartyInvolved is true, thirdPartyName is also required.
+- **injuries:** injuredRole, numberInjured, severity, description, medicalAttention (boolean), authoritiesNotified (boolean). If medicalAttention is true, hospital is also required.
+- **liability:** thirdPartyName, claimDamage, writtenClaim (boolean), legalAction (boolean), authoritiesNotified (boolean).
+
+**Optional for all types:** policyNumber, flightNumber, flightPhase, estimatedAmount, attachments, idempotencyKey (or header Idempotency-Key).
+**Required for SUPER_ADMIN only:** airlineId (UUID of the tenant). Airline users never send airlineId; it is taken from the token.
+
+Boolean fields must be true or false, not strings. Empty strings on optional fields are treated as omitted.
+          `.trim(),
           required: [
             'type',
             'fullName',
@@ -422,7 +436,8 @@ const options = {
             status: { $ref: '#/components/schemas/ClaimStatus' },
             expectedStatus: {
               $ref: '#/components/schemas/ClaimStatus',
-              description: 'Current status known by the client. Mismatch returns 409.',
+              description:
+                'Required. Must match the claim status you last read. If another user already changed it, the API returns 409 with the real currentStatus.',
             },
             note: {
               type: 'string',
@@ -443,15 +458,40 @@ const options = {
             },
           },
         },
+        ClaimRecipient: {
+          type: 'object',
+          required: ['airlineId', 'email'],
+          properties: {
+            airlineId: {
+              type: 'string',
+              format: 'uuid',
+              description: 'Required. Airline tenant that will receive claim notice emails.',
+            },
+            email: {
+              type: 'string',
+              format: 'email',
+              description: 'Required. Must be unique per airline.',
+            },
+            name: { type: 'string', nullable: true },
+            active: { type: 'boolean', default: true },
+          },
+        },
         ClaimValidationError: {
           type: 'object',
           properties: {
             success: { type: 'boolean', example: false },
-            error: { type: 'string', example: 'Validation failed' },
+            error: {
+              type: 'string',
+              example:
+                'Validation failed (2 fields). description: description is required for an incident claim. Describe what happened; damageOccurred: damageOccurred is required for an incident claim. Send true or false',
+            },
             errors: {
               type: 'object',
               additionalProperties: { type: 'string' },
-              example: { description: 'Describe what happened' },
+              example: {
+                description: 'description is required for an incident claim. Describe what happened',
+                damageOccurred: 'damageOccurred is required for an incident claim. Send true or false',
+              },
             },
           },
         },
