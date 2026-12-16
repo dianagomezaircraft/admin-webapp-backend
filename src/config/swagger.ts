@@ -22,12 +22,16 @@ const options = {
     ],
     servers: [
       {
-        url: 'http://localhost:3001',
-        description: 'Development server',
+        url: '/',
+        description: 'Current host',
       },
       {
-        url: 'https://api.example.com',
-        description: 'Production server',
+        url: 'https://admin-webapp-backend.onrender.com',
+        description: 'Render',
+      },
+      {
+        url: 'http://localhost:3001',
+        description: 'Local development',
       },
     ],
     components: {
