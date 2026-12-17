@@ -32,6 +32,10 @@ interface AuthUser {
   airlineId: string | null;
 }
 
+function incidentDay(value: string) {
+  return new Date(`${value.trim().slice(0, 10)}T00:00:00.000Z`);
+}
+
 const claimInclude = {
   attachments: { orderBy: { createdAt: 'asc' as const } },
   events: {
@@ -141,13 +145,9 @@ export class ClaimService {
     }
     if (filters.type) where.type = typeFromApi[filters.type];
     if (filters.dateFrom || filters.dateTo) {
-      where.createdAt = {};
-      if (filters.dateFrom) where.createdAt.gte = new Date(filters.dateFrom);
-      if (filters.dateTo) {
-        const end = new Date(filters.dateTo);
-        end.setHours(23, 59, 59, 999);
-        where.createdAt.lte = end;
-      }
+      where.incidentDate = {};
+      if (filters.dateFrom) where.incidentDate.gte = incidentDay(filters.dateFrom);
+      if (filters.dateTo) where.incidentDate.lte = incidentDay(filters.dateTo);
     }
     if (filters.q?.trim()) {
       const q = filters.q.trim().toUpperCase();

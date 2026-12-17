@@ -96,9 +96,11 @@ router.delete('/recipients/:id', requireArts, (req, res) =>
  *         schema: { type: string, example: ARTS-000001 }
  *       - in: query
  *         name: dateFrom
+ *         description: Inclusive start of the date of incident (YYYY-MM-DD)
  *         schema: { type: string, format: date }
  *       - in: query
  *         name: dateTo
+ *         description: Inclusive end of the date of incident (YYYY-MM-DD)
  *         schema: { type: string, format: date }
  *       - in: query
  *         name: page
