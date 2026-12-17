@@ -210,7 +210,7 @@ async function main() {
     },
     {
       type: 'MAJOR_LOSS' as const,
-      code: 'majorLoss',
+      code: 'major_loss',
       label: 'Major Loss',
       description: 'Serious aircraft damage and death or serious injury incident.',
       fields: { required: ['category', 'registration', 'aircraftType', 'aircraftStatus', 'description', 'thirdPartyInvolved', 'authoritiesNotified'] },

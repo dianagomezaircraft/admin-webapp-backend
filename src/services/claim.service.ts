@@ -36,6 +36,88 @@ function incidentDay(value: string) {
   return new Date(`${value.trim().slice(0, 10)}T00:00:00.000Z`);
 }
 
+const claimTypeCatalog = [
+  {
+    type: 'INCIDENT' as const,
+    code: 'incident',
+    label: 'Incident',
+    description: 'Damage to the aircraft, an engine, spares or ground equipment (including FOD).',
+    fields: {
+      required: [
+        'category',
+        'registration',
+        'aircraftType',
+        'description',
+        'damageOccurred',
+        'injuriesOccurred',
+        'authoritiesNotified',
+      ],
+    },
+  },
+  {
+    type: 'MAJOR_LOSS' as const,
+    code: 'major_loss',
+    label: 'Major Loss',
+    description: 'Serious aircraft damage and death or serious injury incident.',
+    fields: {
+      required: [
+        'category',
+        'registration',
+        'aircraftType',
+        'aircraftStatus',
+        'description',
+        'thirdPartyInvolved',
+        'authoritiesNotified',
+      ],
+    },
+  },
+  {
+    type: 'INJURIES' as const,
+    code: 'injuries',
+    label: 'Injuries',
+    description: 'Death or bodily injury to passengers, crew or third parties.',
+    fields: {
+      required: [
+        'injuredRole',
+        'numberInjured',
+        'severity',
+        'description',
+        'medicalAttention',
+        'authoritiesNotified',
+      ],
+    },
+  },
+  {
+    type: 'LIABILITY' as const,
+    code: 'liability',
+    label: 'Liability',
+    description: 'Third-party property damage, passenger baggage or cargo.',
+    fields: {
+      required: ['thirdPartyName', 'claimDamage', 'writtenClaim', 'legalAction', 'authoritiesNotified'],
+    },
+  },
+];
+
+let claimTypesReady = false;
+
+async function ensureClaimTypes() {
+  if (claimTypesReady) return;
+  for (const type of claimTypeCatalog) {
+    await prisma.claimTypeConfig.upsert({
+      where: { type: type.type },
+      create: type,
+      update: {
+        code: type.code,
+        label: type.label,
+        description: type.description,
+        fields: type.fields,
+        active: true,
+      },
+    });
+  }
+  claimTypesReady = true;
+}
+
 const claimInclude = {
   attachments: { orderBy: { createdAt: 'asc' as const } },
   events: {
@@ -216,17 +298,20 @@ export class ClaimService {
   }
 
   async listTypes() {
+    await ensureClaimTypes();
     const types = await prisma.claimTypeConfig.findMany({
       where: { active: true },
-      orderBy: { label: 'asc' },
     });
-    return types.map((type) => ({
-      type: typeToApi[type.type],
-      code: type.code,
-      label: type.label,
-      description: type.description,
-      fields: type.fields,
-    }));
+    const rank = new Map(claimTypeCatalog.map((type, index) => [type.type, index]));
+    return types
+      .sort((a, b) => (rank.get(a.type) ?? 99) - (rank.get(b.type) ?? 99))
+      .map((type) => ({
+        type: type.code,
+        code: type.code,
+        label: type.label,
+        description: type.description,
+        fields: type.fields,
+      }));
   }
 
   async create(input: ClaimFormInput, user: AuthUser, idempotencyKey?: string) {
@@ -246,6 +331,7 @@ export class ClaimService {
       throw new HttpError('Airline not found', 404);
     }
 
+    await ensureClaimTypes();
     const typeExists = await prisma.claimTypeConfig.findUnique({
       where: { type: typeFromApi[input.type] },
     });

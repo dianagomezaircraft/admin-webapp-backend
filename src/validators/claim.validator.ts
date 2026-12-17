@@ -12,7 +12,13 @@ export const apiClaimStatuses = [
 export type ApiClaimType = (typeof apiClaimTypes)[number];
 export type ApiClaimStatus = (typeof apiClaimStatuses)[number];
 
-const TYPE_LIST = apiClaimTypes.join(', ');
+const TYPE_LIST = 'incident, major_loss, injuries, liability';
+
+function normalizeClaimType(value: unknown) {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === 'major_loss' ? 'majorLoss' : trimmed;
+}
 const STATUS_LIST = apiClaimStatuses.join(', ');
 
 const emptyToUndefined = (value: unknown) => {
@@ -64,9 +70,12 @@ const timeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be 24-hour HH:mm (for example 14:30)');
 
 export const claimFormBaseSchema = z.object({
-  type: z.enum(apiClaimTypes, {
-    error: `type is required and must be one of: ${TYPE_LIST}`,
-  }),
+  type: z.preprocess(
+    normalizeClaimType,
+    z.enum(apiClaimTypes, {
+      error: `type is required and must be one of: ${TYPE_LIST}`,
+    })
+  ),
   fullName: reqStr('fullName'),
   airline: reqStr('airline'),
   email: z
@@ -254,7 +263,10 @@ export const listClaimsQuerySchema = z.object({
     .enum(apiClaimStatuses, { error: `status must be one of: ${STATUS_LIST}` })
     .optional(),
   estado: z.string().trim().optional(),
-  type: z.enum(apiClaimTypes, { error: `type must be one of: ${TYPE_LIST}` }).optional(),
+  type: z.preprocess(
+    normalizeClaimType,
+    z.enum(apiClaimTypes, { error: `type must be one of: ${TYPE_LIST}` }).optional()
+  ),
   q: z.string().trim().optional(),
   page: z.coerce.number().int().min(1, 'page must be an integer of 1 or greater').optional().default(1),
   pageSize: z.coerce

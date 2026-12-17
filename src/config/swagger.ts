@@ -251,7 +251,7 @@ const options = {
         ClaimType: {
           type: 'string',
           description: 'Matches Flutter ClaimType',
-          enum: ['incident', 'majorLoss', 'injuries', 'liability'],
+          enum: ['incident', 'major_loss', 'majorLoss', 'injuries', 'liability'],
         },
         ClaimStatus: {
           type: 'string',
