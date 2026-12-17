@@ -20,23 +20,37 @@ export const enforceTenantIsolation = (
     return next();
   }
 
-  // Other users must have an airlineId
-  if (!req.user.airlineId) {
+  // Airline users carry airlineId on the user. The nested airline relation
+  // may be absent; do not read .airlineId off it unless it exists.
+  const profile = req.user as typeof req.user & {
+    airline?: { airlineId?: string | null } | null;
+  };
+  const queryAirlineId = req.query.airlineId;
+  const queryId = Array.isArray(queryAirlineId) ? queryAirlineId[0] : queryAirlineId;
+  const airlineId =
+    profile.airline?.airlineId ??
+    profile.airlineId ??
+    (typeof queryId === 'string' ? queryId : undefined);
+
+  if (!airlineId) {
     return ApiResponse.forbidden(res, 'No airline association found');
   }
 
-  // Check if trying to access another airline's data
-  const requestedAirlineId = 
-    req.params.airlineId || 
-    req.body.airlineId || 
-    req.query.airlineId;
+  const requestedAirlineId =
+    req.params.airlineId ||
+    req.body?.airlineId ||
+    (typeof queryId === 'string' ? queryId : undefined);
+  const ownAirlineId = profile.airline?.airlineId ?? profile.airlineId;
 
-  if (requestedAirlineId && requestedAirlineId !== req.user.airlineId) {
+  if (ownAirlineId && requestedAirlineId && requestedAirlineId !== ownAirlineId) {
     return ApiResponse.forbidden(
       res,
       'You can only access your own airline data'
     );
   }
+
+  // Claim listing filters with req.user.airlineId.
+  req.user.airlineId = airlineId;
 
   next();
 };
