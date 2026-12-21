@@ -322,7 +322,7 @@ Submit body for POST /api/claims. A 400 response lists each missing or invalid f
 - **liability:** thirdPartyName, claimDamage, writtenClaim (boolean), legalAction (boolean), authoritiesNotified (boolean).
 
 **Optional for all types:** policyNumber, flightNumber, flightPhase, estimatedAmount, idempotencyKey (or header Idempotency-Key).
-Upload the actual files after create with POST /api/claims/{id}/attachments (multipart field `files`).
+Upload the actual files after create with POST /api/claims/{id}/attachments (multipart field \`files\`).
 **Required for SUPER_ADMIN only:** airlineId (UUID of the tenant). Airline users never send airlineId; it is taken from the token.
 
 Boolean fields must be true or false, not strings. Empty strings on optional fields are treated as omitted.
