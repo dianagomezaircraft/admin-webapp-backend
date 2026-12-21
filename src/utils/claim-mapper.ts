@@ -84,9 +84,11 @@ export function visibleStatusesForCode(code: string): ClaimStatus[] {
   return statuses;
 }
 
-export function portalClaimUrl(claimNumber: string) {
-  const base = (process.env.FRONTEND_URL || 'http://localhost:3000').replace(/\/$/, '');
-  return `${base}/claims/${claimNumber}`;
+export function portalClaimUrl(claimId: string) {
+  const base = (
+    process.env.FRONTEND_URL || 'https://admin-webapp-frontend-five.vercel.app'
+  ).replace(/\/$/, '');
+  return `${base}/dashboard/claims/${claimId}`;
 }
 
 export function formatClaimTimestamp(date: Date, timeZone = 'America/Bogota') {

@@ -820,7 +820,7 @@ export class ClaimService {
       return;
     }
 
-    const portalUrl = portalClaimUrl(claim.number);
+    const portalUrl = portalClaimUrl(claim.id);
     for (const recipient of recipients) {
       await this.deliverEmail({
         claimId: claim.id,
