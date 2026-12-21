@@ -17,7 +17,9 @@ import {
   typeToApi,
   visibleStatusesForCode,
 } from '../utils/claim-mapper';
+import { randomUUID } from 'crypto';
 import { signAttachmentAccess, verifyAttachmentAccess } from '../utils/attachment-token';
+import { deleteClaimFile, downloadClaimFile, uploadClaimFile } from './storage.service';
 import {
   ApiClaimStatus,
   ApiClaimType,
@@ -594,17 +596,7 @@ export class ClaimService {
     user: AuthUser
   ) {
     const existing = await this.getAccessibleClaim(id, user);
-    const canAdd =
-      this.isArts(user) ||
-      (existing.reporterId === user.id &&
-        (existing.status === 'OPEN' || existing.status === 'AWAITING_YOU'));
-
-    if (!canAdd) {
-      throw new HttpError(
-        `Attachments cannot be added while the claim status is "${existing.status}". The reporter may add files only while OPEN or AWAITING_YOU`,
-        403
-      );
-    }
+    this.assertCanAddAttachments(existing, user);
 
     await prisma.claimAttachment.createMany({
       data: attachments.map((file) => ({
@@ -616,6 +608,57 @@ export class ClaimService {
         isPhoto: file.isPhoto ?? false,
       })),
     });
+
+    const claim = await this.getAccessibleClaim(existing.id, user);
+    return this.serialize(claim, user);
+  }
+
+  async addUploadedFiles(
+    id: string,
+    files: Array<{ originalname: string; mimetype: string; size: number; buffer: Buffer }>,
+    user: AuthUser
+  ) {
+    const existing = await this.getAccessibleClaim(id, user);
+    this.assertCanAddAttachments(existing, user);
+    if (!files.length) {
+      throw new HttpError('Send at least one file in the files field', 400);
+    }
+
+    const prepared = files.map((file) => {
+      const mimeType = normalizeMime(file.mimetype, file.originalname);
+      if (!ALLOWED_ATTACHMENT_TYPES.has(mimeType)) {
+        throw new HttpError(
+          `File "${file.originalname}" is not allowed. Send a JPEG, PNG, WEBP, HEIC, GIF, or PDF`,
+          400
+        );
+      }
+      const attachmentId = randomUUID();
+      const storagePath = `claims/${existing.id}/${attachmentId}/${safeFileName(file.originalname)}`;
+      return { file, mimeType, attachmentId, storagePath };
+    });
+
+    const stored: string[] = [];
+    try {
+      for (const item of prepared) {
+        await uploadClaimFile(item.storagePath, item.file.buffer, item.mimeType);
+        stored.push(item.storagePath);
+      }
+      await prisma.claimAttachment.createMany({
+        data: prepared.map((item) => ({
+          id: item.attachmentId,
+          claimId: existing.id,
+          name: item.file.originalname,
+          sizeLabel: formatByteSize(item.file.size),
+          mimeType: item.mimeType,
+          url: null,
+          storagePath: item.storagePath,
+          isPhoto: item.mimeType.startsWith('image/'),
+        })),
+      });
+    } catch (error) {
+      await Promise.all(stored.map((path) => deleteClaimFile(path).catch(() => undefined)));
+      throw error;
+    }
 
     const claim = await this.getAccessibleClaim(existing.id, user);
     return this.serialize(claim, user);
@@ -650,6 +693,29 @@ export class ClaimService {
     return attachment;
   }
 
+  async readAttachment(attachmentId: string, token: string) {
+    const attachment = await this.downloadAttachment(attachmentId, token);
+    if (!attachment.storagePath) return { attachment, file: null };
+    const file = await downloadClaimFile(attachment.storagePath);
+    return { attachment, file };
+  }
+
+  private assertCanAddAttachments(
+    existing: { reporterId: string; status: string },
+    user: AuthUser
+  ) {
+    const canAdd =
+      this.isArts(user) ||
+      (existing.reporterId === user.id &&
+        (existing.status === 'OPEN' || existing.status === 'AWAITING_YOU'));
+    if (!canAdd) {
+      throw new HttpError(
+        `Attachments cannot be added while the claim status is "${existing.status}". The reporter may add files only while OPEN or AWAITING_YOU`,
+        403
+      );
+    }
+  }
+
   async removeAttachment(claimId: string, attachmentId: string, user: AuthUser) {
     const existing = await this.getAccessibleClaim(claimId, user);
     const canRemove =
@@ -665,6 +731,9 @@ export class ClaimService {
       throw new HttpError('Attachment not found', 404);
     }
 
+    if (attachment.storagePath) {
+      await deleteClaimFile(attachment.storagePath);
+    }
     await prisma.claimAttachment.delete({ where: { id: attachmentId } });
     const claim = await this.getAccessibleClaim(existing.id, user);
     return this.serialize(claim, user);
@@ -775,3 +844,41 @@ export class ClaimService {
 }
 
 export const claimService = new ClaimService();
+
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/gif',
+  'application/pdf',
+]);
+
+function normalizeMime(mime: string, fileName: string) {
+  const value = mime.toLowerCase().split(';')[0].trim();
+  if (value === 'image/jpg') return 'image/jpeg';
+  if (value === 'application/octet-stream' || value === '') {
+    const ext = fileName.toLowerCase().split('.').pop();
+    if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'png') return 'image/png';
+    if (ext === 'webp') return 'image/webp';
+    if (ext === 'heic') return 'image/heic';
+    if (ext === 'heif') return 'image/heif';
+    if (ext === 'gif') return 'image/gif';
+    if (ext === 'pdf') return 'application/pdf';
+  }
+  return value;
+}
+
+function safeFileName(name: string) {
+  const base = name.split(/[/\\]/).pop()?.trim() || 'file';
+  const cleaned = base.replace(/[^\w.\- ()]+/g, '_').replace(/^\.+/, '');
+  return cleaned.slice(0, 120) || 'file';
+}
+
+function formatByteSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

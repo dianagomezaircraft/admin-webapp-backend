@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import multer from 'multer';
 import { ClaimController } from '../controllers/claim.controller';
 import { authenticate } from '../middleware/auth';
 import { enforceTenantIsolation } from '../middleware/tenant';
@@ -6,6 +7,21 @@ import { requireArts } from '../middleware/rbac';
 
 const router = Router();
 const claimController = new ClaimController();
+const attachmentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
+});
+
+function receiveAttachmentFiles(req: Request, res: Response, next: NextFunction) {
+  attachmentUpload.array('files', 10)(req, res, (error: unknown) => {
+    if (!error) return next();
+    const tooLarge = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE';
+    return res.status(400).json({
+      success: false,
+      error: tooLarge ? 'Each attachment must be 10 MB or smaller' : 'Could not read the uploaded files',
+    });
+  });
+}
 
 /**
  * @openapi
@@ -187,7 +203,34 @@ router.put('/:id', (req, res) => claimController.update(req, res));
  *             $ref: '#/components/schemas/ClaimStatusUpdate'
  */
 router.patch('/:id/status', requireArts, (req, res) => claimController.updateStatus(req, res));
-router.post('/:id/attachments', (req, res) => claimController.addAttachments(req, res));
+
+/**
+ * @openapi
+ * /api/claims/{id}/attachments:
+ *   post:
+ *     tags: [Claims]
+ *     summary: Upload files for a claim
+ *     description: |
+ *       Send multipart/form-data with one or more files in the field `files` (max 10 files, 10 MB each).
+ *       Allowed types: JPEG, PNG, WEBP, HEIC, GIF, PDF.
+ *       A JSON body with attachment metadata is still accepted when no files are uploaded.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               files:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *                   format: binary
+ */
+router.post('/:id/attachments', receiveAttachmentFiles, (req, res) =>
+  claimController.addAttachments(req, res)
+);
 
 /**
  * @openapi

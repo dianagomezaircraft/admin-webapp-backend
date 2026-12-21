@@ -60,6 +60,11 @@ function publicBase(req: Request) {
   return `${proto}://${host}`;
 }
 
+function contentDisposition(fileName: string) {
+  const fallback = fileName.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '');
+  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
 export class ClaimController {
   async list(req: Request, res: Response) {
     try {
@@ -137,6 +142,16 @@ export class ClaimController {
 
   async addAttachments(req: Request, res: Response) {
     try {
+      const uploaded = req.files;
+      const files = Array.isArray(uploaded) ? uploaded : [];
+      if (files.length > 0) {
+        const claim = await claimService.addUploadedFiles(req.params.id, files, req.user!);
+        return res.status(201).json({
+          success: true,
+          data: claim,
+          message: 'Attachments added successfully',
+        });
+      }
       const { attachments } = addAttachmentsSchema.parse(req.body);
       const claim = await claimService.addAttachments(req.params.id, attachments, req.user!);
       res.status(201).json({ success: true, data: claim, message: 'Attachments added successfully' });
@@ -162,7 +177,15 @@ export class ClaimController {
   async download(req: Request, res: Response) {
     try {
       const token = String(req.query.token || '');
-      const attachment = await claimService.downloadAttachment(req.params.attachmentId, token);
+      const { attachment, file } = await claimService.readAttachment(req.params.attachmentId, token);
+      if (file) {
+        const type = attachment.mimeType || file.contentType || 'application/octet-stream';
+        res.setHeader('Content-Type', type);
+        res.setHeader('Content-Disposition', contentDisposition(attachment.name));
+        res.setHeader('Content-Length', String(file.data.length));
+        res.setHeader('Cache-Control', 'private, max-age=60');
+        return res.send(file.data);
+      }
       if (!attachment.url) {
         throw new HttpError('Attachment file is not available', 404);
       }
