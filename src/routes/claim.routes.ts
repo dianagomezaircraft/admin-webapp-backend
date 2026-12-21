@@ -29,6 +29,10 @@ function receiveAttachmentFiles(req: Request, res: Response, next: NextFunction)
  *   get:
  *     tags: [Claims]
  *     summary: Download an attachment with a short-lived signed token
+ *     description: |
+ *       Returns the file bytes. The token comes from the attachment `url` on the claim detail,
+ *       or from GET /api/claims/{id}/attachments/{attachmentId}/url.
+ *       Do not send Authorization. The URL expires after 15 minutes.
  *     parameters:
  *       - in: path
  *         name: attachmentId
@@ -38,6 +42,14 @@ function receiveAttachmentFiles(req: Request, res: Response, next: NextFunction)
  *         name: token
  *         required: true
  *         schema: { type: string }
+ *     responses:
+ *       200:
+ *         description: File contents
+ *         content:
+ *           application/octet-stream:
+ *             schema:
+ *               type: string
+ *               format: binary
  */
 router.get('/attachments/:attachmentId/download', (req, res) =>
   claimController.download(req, res)
@@ -52,6 +64,7 @@ router.use(enforceTenantIsolation);
  *   get:
  *     tags: [Claims]
  *     summary: List active claim types and field definitions
+ *     description: Returns incident, major_loss, injuries and liability. Use `type` from this list when submitting a claim. `majorLoss` is also accepted.
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/types', (req, res) => claimController.listTypes(req, res));
@@ -110,6 +123,7 @@ router.delete('/recipients/:id', requireArts, (req, res) =>
  *       - in: query
  *         name: q
  *         schema: { type: string, example: ARTS-000001 }
+ *         description: Claim number search. Also matches partial numbers.
  *       - in: query
  *         name: dateFrom
  *         description: Inclusive start of the date of incident (YYYY-MM-DD)
@@ -139,7 +153,10 @@ router.get('/', (req, res) => claimController.list(req, res));
  *   get:
  *     tags: [Claims]
  *     summary: Get a claim by UUID or readable number (ARTS-000001)
- *     description: Airline clients receive visibleStatus only. ARTS also receives internal status, transitions and notes.
+ *     description: |
+ *       Airline clients receive visibleStatus only. ARTS also receives internal status, transitions and notes.
+ *       Each attachment includes `url` and `urlExpiresAt`. Open `url` directly to display or download the file.
+ *       That URL needs no Authorization header and expires after 15 minutes. Request the claim again to get a fresh URL.
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/:id', (req, res) => claimController.getById(req, res));
@@ -166,6 +183,7 @@ router.get('/:id', (req, res) => claimController.getById(req, res));
  *
  *       Invalid or incomplete bodies return 400 with `error` (summary in English) and `errors` (map of field → reason).
  *       SUPER_ADMIN must also send airlineId.
+ *       Upload files after the claim exists with POST /api/claims/{id}/attachments. JSON `attachments` only stores metadata, not the file.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: header
@@ -180,6 +198,26 @@ router.get('/:id', (req, res) => claimController.getById(req, res));
  */
 router.post('/', (req, res) => claimController.create(req, res));
 
+/**
+ * @openapi
+ * /api/claims/{id}:
+ *   put:
+ *     tags: [Claims]
+ *     summary: Update a claim
+ *     description: The reporter may edit only while status is open or awaitingYou. ARTS may edit in any status.
+ *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ClaimForm'
+ *   delete:
+ *     tags: [Claims]
+ *     summary: Delete a claim
+ *     description: The reporter may delete only while status is open. ARTS may delete in any status.
+ *     security: [{ bearerAuth: [] }]
+ */
 router.put('/:id', (req, res) => claimController.update(req, res));
 
 /**
@@ -238,9 +276,22 @@ router.post('/:id/attachments', receiveAttachmentFiles, (req, res) =>
  *   get:
  *     tags: [Claims]
  *     summary: Request a short-lived signed download URL
+ *     description: |
+ *       Optional. The claim detail already includes `attachments[].url`.
+ *       Returns `{ url, expiresAt }`. The URL expires after 15 minutes and is opened without Authorization.
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/:id/attachments/:attachmentId/url', (req, res) => claimController.signedUrl(req, res));
+
+/**
+ * @openapi
+ * /api/claims/{id}/attachments/{attachmentId}:
+ *   delete:
+ *     tags: [Claims]
+ *     summary: Delete an attachment and its stored file
+ *     description: The reporter may delete only while the claim is open. ARTS may delete in any status.
+ *     security: [{ bearerAuth: [] }]
+ */
 router.delete('/:id/attachments/:attachmentId', (req, res) =>
   claimController.removeAttachment(req, res)
 );

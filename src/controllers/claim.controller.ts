@@ -13,6 +13,7 @@ import {
   updateRecipientSchema,
 } from '../validators/claim.validator';
 import { HttpError } from '../utils/http-error';
+import { signAttachmentAccess } from '../utils/attachment-token';
 
 function fieldErrors(error: ZodError) {
   const errors: Record<string, string> = {};
@@ -65,6 +66,25 @@ function contentDisposition(fileName: string) {
   return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
 }
 
+function withAttachmentUrls<T extends { attachments?: Array<{ id: string }> }>(claim: T, req: Request) {
+  if (!claim.attachments) return claim;
+  const host = publicBase(req);
+  return {
+    ...claim,
+    attachments: claim.attachments.map((file) => {
+      const { token, expiresAt } = signAttachmentAccess({
+        attachmentId: file.id,
+        userId: req.user!.id,
+      });
+      return {
+        ...file,
+        url: `${host}/api/claims/attachments/${file.id}/download?token=${encodeURIComponent(token)}`,
+        urlExpiresAt: expiresAt.toISOString(),
+      };
+    }),
+  };
+}
+
 export class ClaimController {
   async list(req: Request, res: Response) {
     try {
@@ -76,7 +96,7 @@ export class ClaimController {
       }
       res.json({
         success: true,
-        data: result.items,
+        data: result.items.map((claim) => withAttachmentUrls(claim, req)),
         count: result.total,
         page: result.page,
         pageSize: result.pageSize,
@@ -90,7 +110,7 @@ export class ClaimController {
   async getById(req: Request, res: Response) {
     try {
       const claim = await claimService.getById(req.params.id, req.user!);
-      res.json({ success: true, data: claim });
+      res.json({ success: true, data: withAttachmentUrls(claim, req) });
     } catch (error) {
       handleError(res, error, 'Failed to fetch claim');
     }
@@ -112,7 +132,7 @@ export class ClaimController {
       const claim = await claimService.create(payload, req.user!, headerKey);
       res.status(201).json({
         success: true,
-        data: claim,
+        data: withAttachmentUrls(claim, req),
         message: 'Claim submitted successfully',
       });
     } catch (error) {
@@ -124,7 +144,7 @@ export class ClaimController {
     try {
       const payload = updateClaimSchema.parse(req.body);
       const claim = await claimService.update(req.params.id, payload, req.user!);
-      res.json({ success: true, data: claim, message: 'Claim updated successfully' });
+      res.json({ success: true, data: withAttachmentUrls(claim, req), message: 'Claim updated successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to update claim');
     }
@@ -134,7 +154,11 @@ export class ClaimController {
     try {
       const payload = updateClaimStatusSchema.parse(req.body);
       const claim = await claimService.updateStatus(req.params.id, payload, req.user!);
-      res.json({ success: true, data: claim, message: 'Claim status updated successfully' });
+      res.json({
+        success: true,
+        data: withAttachmentUrls(claim, req),
+        message: 'Claim status updated successfully',
+      });
     } catch (error) {
       handleError(res, error, 'Failed to update claim status');
     }
@@ -148,13 +172,17 @@ export class ClaimController {
         const claim = await claimService.addUploadedFiles(req.params.id, files, req.user!);
         return res.status(201).json({
           success: true,
-          data: claim,
+          data: withAttachmentUrls(claim, req),
           message: 'Attachments added successfully',
         });
       }
       const { attachments } = addAttachmentsSchema.parse(req.body);
       const claim = await claimService.addAttachments(req.params.id, attachments, req.user!);
-      res.status(201).json({ success: true, data: claim, message: 'Attachments added successfully' });
+      res.status(201).json({
+        success: true,
+        data: withAttachmentUrls(claim, req),
+        message: 'Attachments added successfully',
+      });
     } catch (error) {
       handleError(res, error, 'Failed to add attachments');
     }
@@ -202,7 +230,11 @@ export class ClaimController {
         req.params.attachmentId,
         req.user!
       );
-      res.json({ success: true, data: claim, message: 'Attachment removed successfully' });
+      res.json({
+        success: true,
+        data: withAttachmentUrls(claim, req),
+        message: 'Attachment removed successfully',
+      });
     } catch (error) {
       handleError(res, error, 'Failed to remove attachment');
     }

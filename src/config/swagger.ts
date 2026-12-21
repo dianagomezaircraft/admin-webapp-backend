@@ -266,7 +266,19 @@ const options = {
             name: { type: 'string', example: 'winglet.jpg' },
             sizeLabel: { type: 'string', nullable: true, example: '1.2 MB' },
             mimeType: { type: 'string', nullable: true, example: 'image/jpeg' },
-            url: { type: 'string', format: 'uri', nullable: true },
+            url: {
+              type: 'string',
+              format: 'uri',
+              nullable: true,
+              description:
+                'Present on claim responses. Short-lived download URL. Open it without Authorization. Expires after 15 minutes.',
+            },
+            urlExpiresAt: {
+              type: 'string',
+              format: 'date-time',
+              nullable: true,
+              description: 'When `url` stops working. Fetch the claim again to get a new URL.',
+            },
             isPhoto: { type: 'boolean', default: false },
           },
         },
@@ -274,11 +286,26 @@ const options = {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            status: { $ref: '#/components/schemas/ClaimStatus', nullable: true },
-            title: { type: 'string', example: 'Claim received' },
-            note: { type: 'string', nullable: true },
-            internal: { type: 'boolean', description: 'Hidden from airline users when true' },
+            fromVisibleStatus: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                code: { type: 'string', example: 'received' },
+                label: { type: 'string', example: 'Recibido' },
+              },
+            },
+            toVisibleStatus: {
+              type: 'object',
+              properties: {
+                code: { type: 'string', example: 'in_review' },
+                label: { type: 'string', example: 'En revisión' },
+              },
+            },
             createdAt: { type: 'string', format: 'date-time' },
+            createdBy: { type: 'string', nullable: true },
+            fromStatus: { $ref: '#/components/schemas/ClaimStatus', nullable: true },
+            toStatus: { $ref: '#/components/schemas/ClaimStatus' },
+            title: { type: 'string', example: 'Claim received' },
           },
         },
         ClaimForm: {
@@ -294,7 +321,8 @@ Submit body for POST /api/claims. A 400 response lists each missing or invalid f
 - **injuries:** injuredRole, numberInjured, severity, description, medicalAttention (boolean), authoritiesNotified (boolean). If medicalAttention is true, hospital is also required.
 - **liability:** thirdPartyName, claimDamage, writtenClaim (boolean), legalAction (boolean), authoritiesNotified (boolean).
 
-**Optional for all types:** policyNumber, flightNumber, flightPhase, estimatedAmount, attachments, idempotencyKey (or header Idempotency-Key).
+**Optional for all types:** policyNumber, flightNumber, flightPhase, estimatedAmount, idempotencyKey (or header Idempotency-Key).
+Upload the actual files after create with POST /api/claims/{id}/attachments (multipart field `files`).
 **Required for SUPER_ADMIN only:** airlineId (UUID of the tenant). Airline users never send airlineId; it is taken from the token.
 
 Boolean fields must be true or false, not strings. Empty strings on optional fields are treated as omitted.
@@ -367,9 +395,19 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            number: { type: 'string', example: 'ARTS-2026-000001' },
+            number: { type: 'string', example: 'ARTS-000001' },
             type: { $ref: '#/components/schemas/ClaimType' },
-            status: { $ref: '#/components/schemas/ClaimStatus' },
+            visibleStatus: {
+              type: 'object',
+              properties: {
+                code: { type: 'string', example: 'received' },
+                label: { type: 'string', example: 'Recibido' },
+              },
+            },
+            status: {
+              $ref: '#/components/schemas/ClaimStatus',
+              description: 'Internal status. Returned to ARTS only.',
+            },
             reportedAt: { type: 'string', format: 'date-time' },
             lossDate: { type: 'string', format: 'date-time' },
             registration: { type: 'string', nullable: true },

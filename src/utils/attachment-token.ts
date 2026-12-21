@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 
 const SECRET = process.env.JWT_ACCESS_SECRET || 'default-access-secret';
-const EXPIRES_IN = 60;
+const EXPIRES_IN = 15 * 60;
 
 export function signAttachmentAccess(payload: { attachmentId: string; userId: string }) {
   const expiresAt = new Date(Date.now() + EXPIRES_IN * 1000);
