@@ -1,23 +1,30 @@
 import { HttpError } from '../utils/http-error';
 
-const BUCKET = process.env.SUPABASE_STORAGE_BUCKET || 'claim-attachments';
-
 function storageConfig() {
-  const url = process.env.SUPABASE_URL?.replace(/\/$/, '');
-  const key = process.env.SUPABASE_SERVICE_KEY;
+  const url = process.env.SUPABASE_URL?.replace(/\s+/g, '').replace(/\/$/, '');
+  const key = process.env.SUPABASE_SERVICE_KEY?.replace(/\s+/g, '');
+  const bucket = (process.env.SUPABASE_STORAGE_BUCKET || 'claim-attachments').replace(/\s+/g, '');
   if (!url || !key) {
     throw new HttpError(
       'File storage is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_KEY on the server.',
       500
     );
   }
-  return { url, key };
+  return { url, key, bucket };
+}
+
+async function storageFetch(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw new HttpError('Could not reach file storage', 502);
+  }
 }
 
 function objectUrl(storagePath: string) {
-  const { url } = storageConfig();
+  const { url, bucket } = storageConfig();
   const encoded = storagePath.split('/').map(encodeURIComponent).join('/');
-  return `${url}/storage/v1/object/${encodeURIComponent(BUCKET)}/${encoded}`;
+  return `${url}/storage/v1/object/${encodeURIComponent(bucket)}/${encoded}`;
 }
 
 function authHeaders(contentType?: string) {
@@ -35,7 +42,7 @@ async function storageError(response: Response, action: string) {
 }
 
 export async function uploadClaimFile(storagePath: string, body: Buffer, contentType: string) {
-  const response = await fetch(objectUrl(storagePath), {
+  const response = await storageFetch(objectUrl(storagePath), {
     method: 'POST',
     headers: authHeaders(contentType || 'application/octet-stream'),
     body: new Uint8Array(body),
@@ -44,7 +51,7 @@ export async function uploadClaimFile(storagePath: string, body: Buffer, content
 }
 
 export async function downloadClaimFile(storagePath: string) {
-  const response = await fetch(objectUrl(storagePath), {
+  const response = await storageFetch(objectUrl(storagePath), {
     method: 'GET',
     headers: authHeaders(),
   });
@@ -57,8 +64,8 @@ export async function downloadClaimFile(storagePath: string) {
 }
 
 export async function deleteClaimFile(storagePath: string) {
-  const { url } = storageConfig();
-  const response = await fetch(`${url}/storage/v1/object/${encodeURIComponent(BUCKET)}`, {
+  const { url, bucket } = storageConfig();
+  const response = await storageFetch(`${url}/storage/v1/object/${encodeURIComponent(bucket)}`, {
     method: 'DELETE',
     headers: {
       ...authHeaders('application/json'),
