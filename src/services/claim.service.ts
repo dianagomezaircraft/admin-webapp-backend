@@ -14,7 +14,9 @@ import {
   statusFromApi,
   statusLabel,
   typeFromApi,
+  typePrefix,
   typeToApi,
+  formatClaimReference,
   visibleStatusesForCode,
 } from '../utils/claim-mapper';
 import { randomUUID } from 'crypto';
@@ -367,10 +369,14 @@ export class ClaimService {
     let claim;
     try {
       claim = await prisma.$transaction(async (tx) => {
-        const rows = await tx.$queryRaw<{ n: bigint }[]>`
-          SELECT nextval('claim_readable_id_seq')::bigint AS n
-        `;
-        const number = `ARTS-${String(rows[0].n).padStart(6, '0')}`;
+        const prefix = typePrefix[formData.type];
+        const year = new Date().getUTCFullYear();
+        const sequence = await tx.claimSequence.upsert({
+          where: { prefix_year: { prefix, year } },
+          create: { prefix, year, lastNumber: 1 },
+          update: { lastNumber: { increment: 1 } },
+        });
+        const number = formatClaimReference(formData.type, year, sequence.lastNumber);
 
         return tx.claim.create({
           data: {

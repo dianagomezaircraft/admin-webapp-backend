@@ -514,8 +514,10 @@ model FeatureFlag {
 }
 
 model ClaimSequence {
-  id         Int @id @default(1)
+  prefix     String
+  year       Int
   lastNumber Int @default(0) @map("last_number")
 
+  @@id([prefix, year])
   @@map("claim_sequences")
 }

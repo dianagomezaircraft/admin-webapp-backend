@@ -395,7 +395,17 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            number: { type: 'string', example: 'ARTS-000001' },
+            number: {
+              type: 'string',
+              example: 'IN-2026-001',
+              description: 'Human claim reference {PREFIX}-{YYYY}-{SEQ}. Same value as claimReference.',
+            },
+            claimReference: {
+              type: 'string',
+              example: 'IN-2026-001',
+              description:
+                'Assigned on create. Prefix by type: incident IN, majorLoss ML, injuries IJ, liability LB. Year is UTC. Sequence is at least 3 digits (001, 012, 1000).',
+            },
             type: { $ref: '#/components/schemas/ClaimType' },
             visibleStatus: {
               type: 'object',

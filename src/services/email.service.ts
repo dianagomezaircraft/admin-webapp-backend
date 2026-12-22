@@ -181,7 +181,7 @@ export class EmailService {
             <h2>We received your claim</h2>
             <p>Hello ${params.reporterName},</p>
             <p>Your ${params.claimType} claim was submitted successfully.</p>
-            <p><strong>Claim number:</strong> ${params.claimNumber}</p>
+            <p><strong>Claim reference:</strong> ${params.claimNumber}</p>
             <p><strong>Submitted:</strong> ${params.submittedAtLabel}</p>
             <p>Status: <strong>Recibido</strong>. ARTS will review it and contact you if more information is needed.</p>
           </div>
@@ -213,7 +213,7 @@ export class EmailService {
         html: `
           <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
             <h2>New claim submitted</h2>
-            <p><strong>Number:</strong> ${params.claimNumber}</p>
+            <p><strong>Claim reference:</strong> ${params.claimNumber}</p>
             <p><strong>Type:</strong> ${params.claimType}</p>
             <p><strong>Airline:</strong> ${params.airline}</p>
             <p><strong>Reporter:</strong> ${params.reporterName} (${params.reporterEmail})</p>

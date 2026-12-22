@@ -17,6 +17,18 @@ export const typeFromApi: Record<ApiClaimType, ClaimType> = {
   liability: 'LIABILITY',
 };
 
+export const typePrefix: Record<ClaimType, string> = {
+  INCIDENT: 'IN',
+  MAJOR_LOSS: 'ML',
+  INJURIES: 'IJ',
+  LIABILITY: 'LB',
+};
+
+export function formatClaimReference(type: ClaimType, year: number, sequence: number) {
+  const seq = sequence < 1000 ? String(sequence).padStart(3, '0') : String(sequence);
+  return `${typePrefix[type]}-${year}-${seq}`;
+}
+
 export const statusToApi: Record<ClaimStatus, ApiClaimStatus> = {
   OPEN: 'open',
   IN_REVIEW: 'inReview',
@@ -250,6 +262,7 @@ export function serializeClaim(
   return {
     id: claim.id,
     number: claim.number,
+    claimReference: claim.number,
     type: typeToApi[claim.type],
     visibleStatus: visible,
     reportedAt: claim.createdAt.toISOString(),
@@ -354,6 +367,7 @@ export function serializeMineItem(claim: ClaimWithRelations) {
   return {
     id: claim.id,
     number: claim.number,
+    claimReference: claim.number,
     type: typeToApi[claim.type],
     visibleStatus: visibleStatus(claim.status),
     reportedAt: claim.createdAt.toISOString(),

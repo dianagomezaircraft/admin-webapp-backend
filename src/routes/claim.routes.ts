@@ -122,7 +122,7 @@ router.delete('/recipients/:id', requireArts, (req, res) =>
  *         schema: { type: string, example: received }
  *       - in: query
  *         name: q
- *         schema: { type: string, example: ARTS-000001 }
+ *         schema: { type: string, example: IN-2026-001 }
  *         description: Claim number search. Also matches partial numbers.
  *       - in: query
  *         name: dateFrom
@@ -152,7 +152,7 @@ router.get('/', (req, res) => claimController.list(req, res));
  * /api/claims/{id}:
  *   get:
  *     tags: [Claims]
- *     summary: Get a claim by UUID or readable number (ARTS-000001)
+ *     summary: Get a claim by UUID or claim reference (IN-2026-001)
  *     description: |
  *       Airline clients receive visibleStatus only. ARTS also receives internal status, transitions and notes.
  *       Each attachment includes `url` and `urlExpiresAt`. Open `url` directly to display or download the file.
