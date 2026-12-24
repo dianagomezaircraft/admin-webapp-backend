@@ -308,6 +308,16 @@ const options = {
             title: { type: 'string', example: 'Claim received' },
           },
         },
+        ClaimMessage: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            direction: { type: 'string', enum: ['inbound', 'outbound'] },
+            senderEmail: { type: 'string', format: 'email' },
+            body: { type: 'string', example: 'Gracias, lo reviso.' },
+            createdAt: { type: 'string', format: 'date-time' },
+          },
+        },
         ClaimForm: {
           type: 'object',
           description: `
@@ -436,6 +446,12 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
             attachments: {
               type: 'array',
               items: { $ref: '#/components/schemas/ClaimAttachment' },
+            },
+            messages: {
+              type: 'array',
+              items: { $ref: '#/components/schemas/ClaimMessage' },
+              description:
+                'Agent replies received by inbound email. Airline users only see messages for their own claims.',
             },
             events: {
               type: 'array',

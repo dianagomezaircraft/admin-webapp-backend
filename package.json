@@ -10,7 +10,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "prisma:seed": "ts-node prisma/seed.ts"
+    "prisma:seed": "ts-node prisma/seed.ts",
+    "test": "node --require ts-node/register/transpile-only --test src/utils/reply-address.test.ts src/utils/email-quote.test.ts"
   },
   "keywords": [
     "admin",

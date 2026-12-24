@@ -303,6 +303,17 @@ export const updateRecipientSchema = recipientSchema.partial().extend({
   email: z.string().trim().email('email must be a valid address (for example ana@airline.com)').optional(),
 });
 
+export const authorizedAgentSchema = z.object({
+  email: z
+    .string({ error: 'email is required' })
+    .trim()
+    .email('email must be a valid address (for example agent@arts.com)'),
+  name: optionalString,
+  active: z.boolean({ error: 'active must be true or false' }).optional(),
+});
+
+export const updateAuthorizedAgentSchema = authorizedAgentSchema.partial();
+
 export const addAttachmentsSchema = z.object({
   attachments: z
     .array(attachmentSchema, { error: 'attachments must be an array' })

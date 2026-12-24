@@ -20,6 +20,7 @@ import {
   visibleStatusesForCode,
 } from '../utils/claim-mapper';
 import { randomUUID } from 'crypto';
+import { crearDireccionRespuesta } from '../utils/reply-address';
 import { signAttachmentAccess, verifyAttachmentAccess } from '../utils/attachment-token';
 import { deleteClaimFile, downloadClaimFile, uploadClaimFile } from './storage.service';
 import {
@@ -136,6 +137,7 @@ const claimInclude = {
       createdBy: { select: { id: true, firstName: true, lastName: true, email: true } },
     },
   },
+  messages: { orderBy: { createdAt: 'asc' as const } },
   airline: { select: { id: true, name: true, code: true } },
   reporter: { select: { id: true, firstName: true, lastName: true, email: true } },
   assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
@@ -758,22 +760,35 @@ export class ClaimService {
     return true;
   }
 
+  async listMessages(idOrNumber: string, user: AuthUser) {
+    const claim = await this.getAccessibleClaim(idOrNumber, user);
+    return claim.messages.map((message) => ({
+      id: message.id,
+      direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
+      senderEmail: message.senderEmail,
+      body: message.body,
+      createdAt: message.createdAt.toISOString(),
+    }));
+  }
+
   private async deliverEmail(params: {
     claimId: string;
     recipient: string;
     kind: string;
-    send: () => Promise<{ ok: boolean; error?: string }>;
+    send: () => Promise<{ ok: boolean; error?: string; id?: string }>;
   }) {
     const maxAttempts = 3;
     let attempts = 0;
     let lastError: string | undefined;
     let success = false;
+    let messageId: string | undefined;
 
     while (shouldRetryEmail(attempts, maxAttempts) && !success) {
       attempts += 1;
       const result = await params.send();
       success = result.ok;
       lastError = result.error;
+      messageId = result.id;
       if (!success && shouldRetryEmail(attempts, maxAttempts)) {
         await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** (attempts - 1)));
       }
@@ -787,6 +802,7 @@ export class ClaimService {
         success,
         error: success ? null : lastError ?? 'Unknown error',
         attempts,
+        messageId: success ? messageId ?? null : null,
       },
     });
   }
@@ -827,6 +843,15 @@ export class ClaimService {
     }
 
     const portalUrl = portalClaimUrl(claim.id);
+    let replyTo: string | undefined;
+    try {
+      if (process.env.REPLY_ADDRESS_SECRET && process.env.REPLY_DOMAIN) {
+        replyTo = crearDireccionRespuesta(claim.id);
+      }
+    } catch (error) {
+      console.warn('Claim reply-to address was not added:', error);
+    }
+
     for (const recipient of recipients) {
       await this.deliverEmail({
         claimId: claim.id,
@@ -843,6 +868,7 @@ export class ClaimService {
             location: claim.location,
             description: claim.description,
             portalUrl,
+            replyTo,
           }),
       });
     }

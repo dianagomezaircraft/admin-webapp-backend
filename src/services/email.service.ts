@@ -170,12 +170,12 @@ export class EmailService {
     claimNumber: string;
     claimType: string;
     submittedAtLabel: string;
-  }): Promise<{ ok: boolean; error?: string }> {
+  }): Promise<{ ok: boolean; error?: string; id?: string }> {
     try {
-      const { error } = await resend.emails.send({
+      const { data, error } = await resend.emails.send({
         from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
         to: [params.to],
-        subject: `Claim received — ${params.claimNumber}`,
+        subject: `Claim received — [${params.claimNumber}]`,
         html: `
           <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
             <h2>We received your claim</h2>
@@ -188,7 +188,7 @@ export class EmailService {
         `,
       });
       if (error) return { ok: false, error: error.message };
-      return { ok: true };
+      return { ok: true, id: data?.id };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
     }
@@ -204,12 +204,14 @@ export class EmailService {
     location: string;
     description?: string | null;
     portalUrl: string;
-  }): Promise<{ ok: boolean; error?: string }> {
+    replyTo?: string;
+  }): Promise<{ ok: boolean; error?: string; id?: string }> {
     try {
-      const { error } = await resend.emails.send({
+      const { data, error } = await resend.emails.send({
         from: process.env.EMAIL_FROM || 'ARTS Claims <onboarding@resend.dev>',
         to: [params.to],
-        subject: `[ARTS] New ${params.claimType} claim ${params.claimNumber}`,
+        replyTo: params.replyTo,
+        subject: `[${params.claimNumber}] New ${params.claimType} claim`,
         html: `
           <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
             <h2>New claim submitted</h2>
@@ -224,7 +226,7 @@ export class EmailService {
         `,
       });
       if (error) return { ok: false, error: error.message };
-      return { ok: true };
+      return { ok: true, id: data?.id };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
     }

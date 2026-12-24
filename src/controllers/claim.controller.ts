@@ -2,12 +2,15 @@ import { Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { claimService } from '../services/claim.service';
 import { claimRecipientService } from '../services/claim-recipient.service';
+import { authorizedAgentService } from '../services/authorized-agent.service';
 import { featureFlagService } from '../services/feature-flag.service';
 import {
   addAttachmentsSchema,
+  authorizedAgentSchema,
   claimFormSchema,
   listClaimsQuerySchema,
   recipientSchema,
+  updateAuthorizedAgentSchema,
   updateClaimSchema,
   updateClaimStatusSchema,
   updateRecipientSchema,
@@ -246,6 +249,53 @@ export class ClaimController {
       res.json({ success: true, message: 'Claim deleted successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to delete claim');
+    }
+  }
+
+  async listMessages(req: Request, res: Response) {
+    try {
+      const data = await claimService.listMessages(req.params.id, req.user!);
+      res.json({ success: true, data, count: data.length });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch claim messages');
+    }
+  }
+
+  async listAgents(req: Request, res: Response) {
+    try {
+      const data = await authorizedAgentService.list(req.user!);
+      res.json({ success: true, data, count: data.length });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch authorized agents');
+    }
+  }
+
+  async createAgent(req: Request, res: Response) {
+    try {
+      const payload = authorizedAgentSchema.parse(req.body);
+      const data = await authorizedAgentService.create(req.user!, payload);
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to create authorized agent');
+    }
+  }
+
+  async updateAgent(req: Request, res: Response) {
+    try {
+      const payload = updateAuthorizedAgentSchema.parse(req.body);
+      const data = await authorizedAgentService.update(req.user!, req.params.id, payload);
+      res.json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to update authorized agent');
+    }
+  }
+
+  async listRejectedInbound(req: Request, res: Response) {
+    try {
+      const data = await authorizedAgentService.listRejected(req.user!);
+      res.json({ success: true, data, count: data.length });
+    } catch (error) {
+      handleError(res, error, 'Failed to fetch rejected inbound email');
     }
   }
 

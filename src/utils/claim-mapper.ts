@@ -194,6 +194,7 @@ export type ClaimWithRelations = Prisma.ClaimGetPayload<{
     attachments: true;
     events: { include: { createdBy: { select: { id: true; firstName: true; lastName: true; email: true } } } };
     internalNotes: { include: { createdBy: { select: { id: true; firstName: true; lastName: true; email: true } } } };
+    messages: true;
     airline: { select: { id: true; name: true; code: true } };
     reporter: { select: { id: true; firstName: true; lastName: true; email: true } };
     assignedTo: { select: { id: true; firstName: true; lastName: true; email: true } };
@@ -340,6 +341,13 @@ export function serializeClaim(
       lawyer: claim.lawyer,
     },
     attachments,
+    messages: (claim.messages ?? []).map((message) => ({
+      id: message.id,
+      direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
+      senderEmail: message.senderEmail,
+      body: message.body,
+      createdAt: message.createdAt.toISOString(),
+    })),
     events,
     airline: claim.airline,
     reporter: claim.reporter,

@@ -99,6 +99,45 @@ router.delete('/recipients/:id', requireArts, (req, res) =>
 
 /**
  * @openapi
+ * /api/claims/agents:
+ *   get:
+ *     tags: [Claims]
+ *     summary: List ARTS agent emails allowed to reply by inbound mail (ARTS only)
+ *     security: [{ bearerAuth: [] }]
+ *   post:
+ *     tags: [Claims]
+ *     summary: Add an authorized ARTS agent email (ARTS only)
+ *     security: [{ bearerAuth: [] }]
+ */
+router.get('/agents', requireArts, (req, res) => claimController.listAgents(req, res));
+router.post('/agents', requireArts, (req, res) => claimController.createAgent(req, res));
+router.patch('/agents/:id', requireArts, (req, res) => claimController.updateAgent(req, res));
+
+/**
+ * @openapi
+ * /api/claims/inbound-rejected:
+ *   get:
+ *     tags: [Claims]
+ *     summary: List inbound emails that were discarded (ARTS only)
+ *     security: [{ bearerAuth: [] }]
+ */
+router.get('/inbound-rejected', requireArts, (req, res) =>
+  claimController.listRejectedInbound(req, res)
+);
+
+/**
+ * @openapi
+ * /api/claims/{id}/messages:
+ *   get:
+ *     tags: [Claims]
+ *     summary: List messages on a claim
+ *     description: Airline users only see messages for claims they can already open. Clients never write messages; inbound replies from authorized agents are stored by the webhook.
+ *     security: [{ bearerAuth: [] }]
+ */
+router.get('/:id/messages', (req, res) => claimController.listMessages(req, res));
+
+/**
+ * @openapi
  * /api/claims:
  *   get:
  *     tags: [Claims]

@@ -410,10 +410,11 @@ model Claim {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  attachments   ClaimAttachment[]
-  events        ClaimEvent[]
-  internalNotes ClaimInternalNote[]
+  attachments     ClaimAttachment[]
+  events          ClaimEvent[]
+  internalNotes   ClaimInternalNote[]
   emailDeliveries ClaimEmailDelivery[]
+  messages        ClaimMessage[]
 
   @@unique([airlineId, idempotencyKey])
   @@index([airlineId])
@@ -497,12 +498,63 @@ model ClaimEmailDelivery {
   success     Boolean
   error       String?  @db.Text
   attempts    Int      @default(1)
+  messageId   String?  @map("message_id")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@index([claimId])
   @@index([success])
+  @@index([messageId])
   @@map("claim_email_deliveries")
+}
+
+enum ClaimMessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+model ClaimMessage {
+  id              String                 @id @default(uuid())
+  claimId         String                 @map("claim_id")
+  claim           Claim                  @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  direction       ClaimMessageDirection
+  senderEmail     String                 @map("sender_email")
+  body            String                 @db.Text
+  providerEmailId String                 @unique @map("provider_email_id")
+  messageId       String?                @map("message_id")
+  createdAt       DateTime               @default(now()) @map("created_at")
+
+  @@index([claimId])
+  @@index([createdAt])
+  @@index([messageId])
+  @@map("claim_messages")
+}
+
+model AuthorizedAgent {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([active])
+  @@map("authorized_agents")
+}
+
+model InboundRejected {
+  id              String   @id @default(uuid())
+  providerEmailId String?  @unique @map("provider_email_id")
+  fromEmail       String?  @map("from_email")
+  toEmail         String?  @map("to_email")
+  subject         String?
+  reason          String
+  headers         Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([reason])
+  @@index([createdAt])
+  @@map("inbound_rejected")
 }
 
 model FeatureFlag {
