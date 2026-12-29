@@ -309,6 +309,13 @@ router.get('/:id/messages', (req, res) => claimController.listMessages(req, res)
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 10 }
+ *     responses:
+ *       200:
+ *         description: Claim list. ARTS responses include page, pageSize, total and totalPages.
+ *       401:
+ *         description: Missing or invalid token
+ *       403:
+ *         description: Claims module disabled or insufficient role
  */
 router.get('/', (req, res) => claimController.list(req, res));
 

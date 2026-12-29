@@ -645,7 +645,23 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
 apis: [path.join(process.cwd(), 'src/routes/**/*.ts')],
 };
 
-const swaggerSpec = swaggerJsdoc(options);
+const swaggerSpec = swaggerJsdoc(options) as {
+  paths?: Record<string, Record<string, { responses?: Record<string, unknown> }>>;
+};
+
+// Swagger UI executes the request but hides the live response when an operation has no `responses`.
+const httpMethods = new Set(['get', 'post', 'put', 'patch', 'delete']);
+for (const pathItem of Object.values(swaggerSpec.paths || {})) {
+  for (const [method, operation] of Object.entries(pathItem)) {
+    if (!httpMethods.has(method) || !operation || typeof operation !== 'object') continue;
+    if (!operation.responses || Object.keys(operation.responses).length === 0) {
+      operation.responses = {
+        '200': { description: 'Successful response' },
+        default: { description: 'Error response' },
+      };
+    }
+  }
+}
 
 export const setupSwagger = (app: Express) => {
   // Swagger UI
