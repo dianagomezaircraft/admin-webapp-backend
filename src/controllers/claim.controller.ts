@@ -12,6 +12,7 @@ import {
   listClaimsQuerySchema,
   recipientSchema,
   updateAuthorizedAgentSchema,
+  assignClaimAgentSchema,
   updateClaimSchema,
   updateClaimStatusSchema,
   updateRecipientSchema,
@@ -49,6 +50,8 @@ function handleError(res: Response, error: unknown, fallback: string) {
       success: false,
       error: error.message,
       errors: error.errors,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.currentAgent !== undefined ? { currentAgent: error.currentAgent } : {}),
     });
   }
 
@@ -151,6 +154,20 @@ export class ClaimController {
       res.json({ success: true, data: withAttachmentUrls(claim, req), message: 'Claim updated successfully' });
     } catch (error) {
       handleError(res, error, 'Failed to update claim');
+    }
+  }
+
+  async assignAgent(req: Request, res: Response) {
+    try {
+      const payload = assignClaimAgentSchema.parse(req.body);
+      const claim = await claimService.assignAgent(req.params.id, payload, req.user!);
+      res.json({
+        success: true,
+        data: withAttachmentUrls(claim, req),
+        message: 'Claim agent assigned successfully',
+      });
+    } catch (error) {
+      handleError(res, error, 'Failed to assign claim agent');
     }
   }
 
@@ -271,7 +288,8 @@ export class ClaimController {
 
   async listAgents(req: Request, res: Response) {
     try {
-      const data = await authorizedAgentService.list(req.user!);
+      const activeOnly = String(req.query.active ?? '').toLowerCase() === 'true';
+      const data = await authorizedAgentService.list(req.user!, activeOnly);
       res.json({ success: true, data, count: data.length });
     } catch (error) {
       handleError(res, error, 'Failed to fetch authorized agents');

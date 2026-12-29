@@ -18,6 +18,7 @@ const authController = new AuthController();
  *     summary: Login with email and password
  *     tags:
  *       - Auth
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:
@@ -31,21 +32,29 @@ const authController = new AuthController();
  *               email:
  *                 type: string
  *                 format: email
+ *                 example: admin@admin.com
  *               password:
  *                 type: string
  *                 format: password
+ *                 example: Admin123!
  *     responses:
  *       200:
- *         description: Login successful
+ *         description: Login successful. Copy data.accessToken into Authorize.
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 accessToken:
- *                   type: string
- *                 refreshToken:
- *                   type: string
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
+ *                     refreshToken:
+ *                       type: string
  *       401:
  *         description: Invalid credentials
  */
@@ -59,6 +68,7 @@ router.post('/login', authController.login);
  *     summary: Refresh access token
  *     tags:
  *       - Auth
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:
@@ -78,8 +88,13 @@ router.post('/login', authController.login);
  *             schema:
  *               type: object
  *               properties:
- *                 accessToken:
- *                   type: string
+ *                 success:
+ *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     accessToken:
+ *                       type: string
  */
 router.post('/refresh', authController.refresh);
 
@@ -91,8 +106,16 @@ router.post('/refresh', authController.refresh);
  *     summary: Logout user and invalidate refresh token
  *     tags:
  *       - Auth
- *     security:
- *       - bearerAuth: []
+ *     security: []
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               refreshToken:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Logout successful
@@ -107,6 +130,7 @@ router.post('/logout', authController.logout);
  *     summary: Request password reset email
  *     tags:
  *       - Auth
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:
@@ -133,6 +157,7 @@ router.post('/password-reset-request', authController.requestPasswordReset);
  *     summary: Reset password using token
  *     tags:
  *       - Auth
+ *     security: []
  *     requestBody:
  *       required: true
  *       content:

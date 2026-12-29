@@ -17,8 +17,18 @@ const options = {
       },
     },
     tags: [
+      { name: 'Auth', description: 'Login, tokens and the current user' },
       { name: 'Claims', description: 'Claims Light: app + ARTS portal under /api/claims (role SUPER_ADMIN for inbox, status and recipients)' },
       { name: 'Airline', description: 'Airline tenants' },
+      { name: 'Users', description: 'User management' },
+      { name: 'Chapters', description: 'Manual chapters' },
+      { name: 'Sections', description: 'Manual sections' },
+      { name: 'Contents', description: 'Manual content items' },
+      { name: 'Contacts', description: 'Contact groups and contacts' },
+      { name: 'Search', description: 'Manual search' },
+      { name: 'Templates', description: 'Chapter templates and forks' },
+      { name: 'Favorites', description: 'Favorited chapters' },
+      { name: 'Moodle', description: 'Moodle SSO' },
     ],
     servers: [
       {
@@ -306,6 +316,20 @@ const options = {
             fromStatus: { $ref: '#/components/schemas/ClaimStatus', nullable: true },
             toStatus: { $ref: '#/components/schemas/ClaimStatus' },
             title: { type: 'string', example: 'Claim received' },
+            createdByUser: {
+              type: 'object',
+              nullable: true,
+              description: 'Returned to ARTS only.',
+            },
+            assignedAgent: {
+              type: 'object',
+              nullable: true,
+              description: 'Present on ARTS history when the event title is Agent assigned.',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                name: { type: 'string' },
+              },
+            },
           },
         },
         ClaimMessage: {
@@ -432,6 +456,16 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
               $ref: '#/components/schemas/ClaimStatus',
               description: 'Internal status. Returned to ARTS only.',
             },
+            assignedTo: {
+              type: 'object',
+              nullable: true,
+              description: 'Assigned ARTS agent. Returned to ARTS only.',
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                name: { type: 'string' },
+                email: { type: 'string', format: 'email' },
+              },
+            },
             reportedAt: { type: 'string', format: 'date-time' },
             lossDate: { type: 'string', format: 'date-time' },
             registration: { type: 'string', nullable: true },
@@ -532,6 +566,35 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
             },
           },
         },
+        AuthorizedAgent: {
+          type: 'object',
+          required: ['email'],
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            email: { type: 'string', format: 'email', example: 'agente.arts.2@aircraft-digital.com' },
+            name: { type: 'string', nullable: true, example: 'Agente ARTS 2' },
+            active: { type: 'boolean', default: true },
+          },
+        },
+        ClaimAgentAssign: {
+          type: 'object',
+          required: ['agentId', 'expectedAgentId'],
+          properties: {
+            agentId: {
+              type: 'string',
+              format: 'uuid',
+              example: '5179d533-e3f0-4415-90fa-8a93c31b149e',
+              description: 'Active agent id from GET /api/claims/agents?active=true',
+            },
+            expectedAgentId: {
+              type: 'string',
+              format: 'uuid',
+              nullable: true,
+              example: 'ab608ac7-3178-48bb-bab4-49a4e20a12cf',
+              description: 'Agent id last read from assignedTo.id. Send null when the claim has no agent.',
+            },
+          },
+        },
         ClaimRecipient: {
           type: 'object',
           required: ['airlineId', 'email'],
@@ -539,14 +602,16 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
             airlineId: {
               type: 'string',
               format: 'uuid',
+              example: '69f8ff0e-4410-4a3d-b16b-f944ddd8868f',
               description: 'Required. Airline tenant that will receive claim notice emails.',
             },
             email: {
               type: 'string',
               format: 'email',
+              example: 'claims@aa.com',
               description: 'Required. Must be unique per airline.',
             },
-            name: { type: 'string', nullable: true },
+            name: { type: 'string', nullable: true, example: 'AA claims desk' },
             active: { type: 'boolean', default: true },
           },
         },
@@ -584,7 +649,11 @@ const swaggerSpec = swaggerJsdoc(options);
 
 export const setupSwagger = (app: Express) => {
   // Swagger UI
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+  app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec, { swaggerOptions: { persistAuthorization: true } })
+  );
 
   // JSON endpoint
   app.get('/api-docs.json', (req, res) => {

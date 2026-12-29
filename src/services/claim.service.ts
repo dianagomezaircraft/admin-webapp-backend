@@ -130,6 +130,7 @@ const claimInclude = {
     orderBy: { createdAt: 'desc' as const },
     include: {
       createdBy: { select: { id: true, firstName: true, lastName: true, email: true } },
+      assignedAgent: { select: { id: true, name: true, email: true } },
     },
   },
   internalNotes: {
@@ -141,7 +142,7 @@ const claimInclude = {
   messages: { orderBy: { createdAt: 'asc' as const } },
   airline: { select: { id: true, name: true, code: true } },
   reporter: { select: { id: true, firstName: true, lastName: true, email: true } },
-  assignedTo: { select: { id: true, firstName: true, lastName: true, email: true } },
+  assignedTo: { select: { id: true, name: true, email: true } },
 } satisfies Prisma.ClaimInclude;
 
 let mappingsLoaded = false;
@@ -624,6 +625,93 @@ export class ClaimService {
     });
 
     return this.serialize(updated, user);
+  }
+
+  private agentSummary(agent: { id: string; name: string | null; email: string } | null) {
+    if (!agent) return null;
+    return {
+      id: agent.id,
+      name: agent.name || agent.email,
+      email: agent.email,
+    };
+  }
+
+  async assignAgent(
+    id: string,
+    payload: { agentId: string; expectedAgentId: string | null },
+    user: AuthUser
+  ) {
+    if (!this.isArts(user)) {
+      throw new HttpError('Only ARTS can assign a claim agent', 403);
+    }
+
+    const existing = await this.getAccessibleClaim(id, user);
+    const currentAgent = this.agentSummary(existing.assignedTo);
+
+    if ((existing.assignedToId ?? null) !== payload.expectedAgentId) {
+      throw new HttpError(
+        'Agent conflict: the claim agent changed. Reload the claim and retry with the current agent',
+        409,
+        undefined,
+        { currentAgent }
+      );
+    }
+
+    const agent = await prisma.authorizedAgent.findUnique({
+      where: { id: payload.agentId },
+      select: { id: true, name: true, email: true, active: true },
+    });
+    if (!agent) {
+      throw new HttpError('Agent not found', 422, undefined, { code: 'AGENT_NOT_FOUND' });
+    }
+    if (!agent.active) {
+      throw new HttpError('Agent is inactive', 422, undefined, { code: 'AGENT_INACTIVE' });
+    }
+
+    if (existing.assignedToId === agent.id) {
+      return this.getById(existing.id, user);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const written = await tx.claim.updateMany({
+        where: { id: existing.id, assignedToId: payload.expectedAgentId },
+        data: { assignedToId: agent.id },
+      });
+      if (written.count !== 1) {
+        const latest = await tx.claim.findUnique({
+          where: { id: existing.id },
+          include: { assignedTo: { select: { id: true, name: true, email: true } } },
+        });
+        throw new HttpError(
+          'Agent conflict: the claim agent changed. Reload the claim and retry with the current agent',
+          409,
+          undefined,
+          { currentAgent: this.agentSummary(latest?.assignedTo ?? null) }
+        );
+      }
+
+      await tx.claimEvent.create({
+        data: {
+          claimId: existing.id,
+          fromStatus: existing.status,
+          toStatus: existing.status,
+          status: existing.status,
+          title: 'Agent assigned',
+          createdById: user.id,
+          assignedAgentId: agent.id,
+        },
+      });
+
+      return tx.claim.findUniqueOrThrow({
+        where: { id: existing.id },
+        include: claimInclude,
+      });
+    });
+
+    return {
+      ...this.serialize(updated, user),
+      unreadMessages: await this.countUnreadForUser(updated.id, updated.messages, user),
+    };
   }
 
   async addAttachments(

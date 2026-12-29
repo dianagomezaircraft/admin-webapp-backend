@@ -33,6 +33,7 @@ function receiveAttachmentFiles(req: Request, res: Response, next: NextFunction)
  *       Returns the file bytes. The token comes from the attachment `url` on the claim detail,
  *       or from GET /api/claims/{id}/attachments/{attachmentId}/url.
  *       Do not send Authorization. The URL expires after 15 minutes.
+ *     security: []
  *     parameters:
  *       - in: path
  *         name: attachmentId
@@ -76,6 +77,11 @@ router.get('/types', (req, res) => claimController.listTypes(req, res));
  *     tags: [Claims]
  *     summary: List notification recipients (ARTS only)
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: airlineId
+ *         schema: { type: string, format: uuid }
+ *         description: Optional. Limits the list to one airline.
  *   post:
  *     tags: [Claims]
  *     summary: Create a recipient (ARTS only)
@@ -87,9 +93,50 @@ router.get('/types', (req, res) => claimController.listTypes(req, res));
  *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/ClaimRecipient'
+ *           example:
+ *             airlineId: 69f8ff0e-4410-4a3d-b16b-f944ddd8868f
+ *             email: claims@aa.com
+ *             name: AA claims desk
+ *             active: true
  */
 router.get('/recipients', requireArts, (req, res) => claimController.listRecipients(req, res));
 router.post('/recipients', requireArts, (req, res) => claimController.createRecipient(req, res));
+
+/**
+ * @openapi
+ * /api/claims/recipients/{id}:
+ *   put:
+ *     tags: [Claims]
+ *     summary: Update a notification recipient (ARTS only)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               airlineId: { type: string, format: uuid }
+ *               email: { type: string, format: email }
+ *               name: { type: string, nullable: true }
+ *               active: { type: boolean }
+ *           example:
+ *             active: false
+ *   delete:
+ *     tags: [Claims]
+ *     summary: Delete a notification recipient (ARTS only)
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ */
 router.put('/recipients/:id', requireArts, (req, res) =>
   claimController.updateRecipient(req, res)
 );
@@ -103,14 +150,57 @@ router.delete('/recipients/:id', requireArts, (req, res) =>
  *   get:
  *     tags: [Claims]
  *     summary: List ARTS agent emails allowed to reply by inbound mail (ARTS only)
+ *     description: Pass `active=true` to return only active agents. Airline users receive 403.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: active
+ *         schema: { type: boolean }
+ *         description: When true, inactive agents are omitted.
  *   post:
  *     tags: [Claims]
  *     summary: Add an authorized ARTS agent email (ARTS only)
  *     security: [{ bearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AuthorizedAgent'
+ *           example:
+ *             email: agente.arts.2@aircraft-digital.com
+ *             name: Agente ARTS 2
+ *             active: true
  */
 router.get('/agents', requireArts, (req, res) => claimController.listAgents(req, res));
 router.post('/agents', requireArts, (req, res) => claimController.createAgent(req, res));
+
+/**
+ * @openapi
+ * /api/claims/agents/{id}:
+ *   patch:
+ *     tags: [Claims]
+ *     summary: Update an authorized ARTS agent (ARTS only)
+ *     description: Set `active` to false to deactivate an agent. Inactive agents cannot be assigned.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               email: { type: string, format: email }
+ *               name: { type: string, nullable: true }
+ *               active: { type: boolean }
+ *           example:
+ *             active: false
+ */
 router.patch('/agents/:id', requireArts, (req, res) => claimController.updateAgent(req, res));
 
 /**
@@ -140,6 +230,12 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *       Calling this endpoint marks the claim conversation as read for the current user only.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: Claim UUID or reference, for example ML-2026-001
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
  *       - in: query
  *         name: limit
  *         schema: { type: integer, default: 20, minimum: 1, maximum: 50 }
@@ -147,6 +243,22 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *         name: before
  *         schema: { type: string }
  *         description: Cursor from `nextCursor`, or the id of the oldest message already loaded.
+ *     responses:
+ *       200:
+ *         description: Newest messages first, with hasMore and nextCursor
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean }
+ *                 data:
+ *                   type: array
+ *                   items:
+ *                     $ref: '#/components/schemas/ClaimMessage'
+ *                 count: { type: integer }
+ *                 hasMore: { type: boolean }
+ *                 nextCursor: { type: string, nullable: true }
  */
 router.get('/:id/messages', (req, res) => claimController.listMessages(req, res));
 
@@ -212,6 +324,20 @@ router.get('/', (req, res) => claimController.list(req, res));
  *       That URL needs no Authorization header and expires after 15 minutes. Request the claim again to get a fresh URL.
  *       `unreadMessages` is the number of messages on this claim that the current user has not read and did not write. Opening the claim does not clear it. Call GET /api/claims/{id}/messages to mark the conversation read for that user.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: Claim UUID or reference, for example ML-2026-001
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
+ *     responses:
+ *       200:
+ *         description: Claim detail
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ClaimResponse'
  */
 router.get('/:id', (req, res) => claimController.getById(req, res));
 
@@ -249,6 +375,22 @@ router.get('/:id', (req, res) => claimController.getById(req, res));
  *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/ClaimForm'
+ *           example:
+ *             type: majorLoss
+ *             fullName: Laura Gomez
+ *             airline: American Airlines
+ *             email: laura.gomez@aa.com
+ *             phone: "+1 305 555 0148"
+ *             date: "2026-12-20"
+ *             time: "14:35"
+ *             location: Miami International Airport, runway 8R
+ *             category: Hull - serious damage
+ *             registration: N123AA
+ *             aircraftType: Boeing 737-800
+ *             aircraftStatus: Damaged - not airworthy
+ *             description: Right main gear collapsed on landing.
+ *             thirdPartyInvolved: false
+ *             authoritiesNotified: true
  */
 router.post('/', (req, res) => claimController.create(req, res));
 
@@ -260,17 +402,31 @@ router.post('/', (req, res) => claimController.create(req, res));
  *     summary: Update a claim
  *     description: The reporter may edit only while status is open or awaitingYou. ARTS may edit in any status.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/ClaimForm'
+ *           example:
+ *             description: Updated description after the first review.
  *   delete:
  *     tags: [Claims]
  *     summary: Delete a claim
  *     description: The reporter may delete only while status is open. ARTS may delete in any status.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
  */
 router.put('/:id', (req, res) => claimController.update(req, res));
 
@@ -287,14 +443,66 @@ router.put('/:id', (req, res) => claimController.update(req, res));
  *       awaitingYou → inReview | settled | closed; settled → closed; closed has none.
  *       Wrong expectedStatus returns 409. Airline tokens return 403.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
  *     requestBody:
  *       required: true
  *       content:
  *         application/json:
  *           schema:
  *             $ref: '#/components/schemas/ClaimStatusUpdate'
+ *           example:
+ *             status: inReview
+ *             expectedStatus: open
+ *             note: Review started
  */
 router.patch('/:id/status', requireArts, (req, res) => claimController.updateStatus(req, res));
+
+/**
+ * @openapi
+ * /api/claims/{id}/agent:
+ *   patch:
+ *     tags: [Claims]
+ *     summary: Assign an ARTS agent to a claim (ARTS only)
+ *     description: |
+ *       Body: `{ "agentId": "<uuid>", "expectedAgentId": "<uuid>" | null }`.
+ *       `expectedAgentId` is the agent id last read, or null if the claim had no agent.
+ *       Does not change claim status. Creates history event `Agent assigned` with `createdByUser` and `assignedAgent`.
+ *       Assigning the same agent again does not create a second history event.
+ *       Airline users receive 403. Missing claim returns 404.
+ *       Unknown agent returns 422 with `code: AGENT_NOT_FOUND`. Inactive agent returns 422 with `code: AGENT_INACTIVE`.
+ *       If another user changed the agent first, returns 409 with `currentAgent`.
+ *       Airline claim responses omit `assignedTo` and the assignment event.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ClaimAgentAssign'
+ *     responses:
+ *       200:
+ *         description: Claim with assignedTo
+ *       403:
+ *         description: Airline user
+ *       404:
+ *         description: Claim not found
+ *       409:
+ *         description: Agent changed. Response includes currentAgent.
+ *       422:
+ *         description: code AGENT_NOT_FOUND or AGENT_INACTIVE
+ */
+router.patch('/:id/agent', requireArts, (req, res) => claimController.assignAgent(req, res));
 
 /**
  * @openapi
@@ -307,6 +515,12 @@ router.patch('/:id/status', requireArts, (req, res) => claimController.updateSta
  *       Allowed types: JPEG, PNG, WEBP, HEIC, GIF, PDF.
  *       A JSON body with attachment metadata is still accepted when no files are uploaded.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
  *     requestBody:
  *       required: true
  *       content:
@@ -334,6 +548,16 @@ router.post('/:id/attachments', receiveAttachmentFiles, (req, res) =>
  *       Optional. The claim detail already includes `attachments[].url`.
  *       Returns `{ url, expiresAt }`. The URL expires after 15 minutes and is opened without Authorization.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
+ *       - in: path
+ *         name: attachmentId
+ *         required: true
+ *         schema: { type: string, format: uuid }
  */
 router.get('/:id/attachments/:attachmentId/url', (req, res) => claimController.signedUrl(req, res));
 
@@ -345,6 +569,16 @@ router.get('/:id/attachments/:attachmentId/url', (req, res) => claimController.s
  *     summary: Delete an attachment and its stored file
  *     description: The reporter may delete only while the claim is open. ARTS may delete in any status.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
+ *       - in: path
+ *         name: attachmentId
+ *         required: true
+ *         schema: { type: string, format: uuid }
  */
 router.delete('/:id/attachments/:attachmentId', (req, res) =>
   claimController.removeAttachment(req, res)

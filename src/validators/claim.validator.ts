@@ -245,6 +245,14 @@ export const claimFormSchema = claimFormBaseSchema.superRefine((data, ctx) => {
 
 export const updateClaimSchema = claimFormBaseSchema.partial();
 
+export const assignClaimAgentSchema = z.object({
+  agentId: z.string({ error: 'agentId is required' }).uuid('agentId must be a UUID'),
+  expectedAgentId: z
+    .string()
+    .uuid('expectedAgentId must be a UUID or null')
+    .nullable(),
+});
+
 export const updateClaimStatusSchema = z.object({
   status: z.enum(apiClaimStatuses, {
     error: `status is required and must be one of: ${STATUS_LIST}`,

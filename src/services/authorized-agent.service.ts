@@ -13,9 +13,12 @@ export class AuthorizedAgentService {
     }
   }
 
-  list(user: AuthUser) {
+  list(user: AuthUser, activeOnly = false) {
     this.assertArts(user);
-    return prisma.authorizedAgent.findMany({ orderBy: { email: 'asc' } });
+    return prisma.authorizedAgent.findMany({
+      where: activeOnly ? { active: true } : undefined,
+      orderBy: { email: 'asc' },
+    });
   }
 
   async create(user: AuthUser, data: { email: string; name?: string; active?: boolean }) {

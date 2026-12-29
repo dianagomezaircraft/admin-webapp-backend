@@ -67,7 +67,6 @@ model User {
 
   favorites ChapterFavorite[]
   reportedClaims    Claim[]       @relation("ClaimReporter")
-  assignedClaims    Claim[]       @relation("ClaimAssignee")
   claimEvents       ClaimEvent[]  @relation("ClaimEventAuthor")
   claimInternalNotes ClaimInternalNote[]
   claimMessageReads ClaimMessageRead[]
@@ -352,7 +351,7 @@ model Claim {
   reporterId String  @map("reporter_id")
   reporter   User    @relation("ClaimReporter", fields: [reporterId], references: [id], onDelete: Restrict)
   assignedToId String? @map("assigned_to")
-  assignedTo   User?   @relation("ClaimAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  assignedTo   AuthorizedAgent? @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
   externalRefs Json?   @map("external_refs")
 
   idempotencyKey String? @map("idempotency_key")
@@ -453,6 +452,8 @@ model ClaimEvent {
   title       String
   createdById String?      @map("created_by_id")
   createdBy   User?        @relation("ClaimEventAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  assignedAgentId String?  @map("assigned_agent_id")
+  assignedAgent   AuthorizedAgent? @relation(fields: [assignedAgentId], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now()) @map("created_at")
 
   @@index([claimId])
@@ -552,6 +553,8 @@ model AuthorizedAgent {
   active    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+  claims    Claim[]
+  events    ClaimEvent[]
 
   @@index([active])
   @@map("authorized_agents")

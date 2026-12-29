@@ -10,19 +10,24 @@ const favoritesController = new FavoritesController();
 router.use(authenticate);
 
 /**
- * @route   GET /api/favorites
- * @desc    Get all favorited chapters for the current user
- * @access  Private (any authenticated role)
+ * @openapi
+ * /api/favorites:
+ *   get:
+ *     tags: [Favorites]
+ *     summary: List favorited chapters for the current user
+ *     security: [{ bearerAuth: [] }]
  */
 router.get('/', (req, res) =>
   favoritesController.getAll(req, res)
 );
 
 /**
- * @route   GET /api/favorites/ids
- * @desc    Get just the chapter IDs the current user has favorited
- *          (lightweight — used for rendering heart-toggle states)
- * @access  Private (any authenticated role)
+ * @openapi
+ * /api/favorites/ids:
+ *   get:
+ *     tags: [Favorites]
+ *     summary: List favorited chapter ids
+ *     security: [{ bearerAuth: [] }]
  */
 // NOTE: This route MUST be declared before /:chapterId to avoid
 // Express matching "ids" as a chapterId param.
@@ -31,19 +36,30 @@ router.get('/ids', (req, res) =>
 );
 
 /**
- * @route   POST /api/favorites/:chapterId
- * @desc    Add a chapter to favorites (idempotent)
- * @access  Private (any authenticated role)
+ * @openapi
+ * /api/favorites/{chapterId}:
+ *   post:
+ *     tags: [Favorites]
+ *     summary: Add a chapter to favorites
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: chapterId
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *   delete:
+ *     tags: [Favorites]
+ *     summary: Remove a chapter from favorites
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: chapterId
+ *         required: true
+ *         schema: { type: string, format: uuid }
  */
 router.post('/:chapterId', enforceTenantIsolation, (req, res) =>
   favoritesController.add(req, res)
 );
-
-/**
- * @route   DELETE /api/favorites/:chapterId
- * @desc    Remove a chapter from favorites
- * @access  Private (any authenticated role)
- */
 router.delete('/:chapterId', enforceTenantIsolation, (req, res) =>
   favoritesController.remove(req, res)
 );

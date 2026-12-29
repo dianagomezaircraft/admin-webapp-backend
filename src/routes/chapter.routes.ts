@@ -130,19 +130,25 @@ router.get('/:id', (req, res) =>
  *           schema:
  *             type: object
  *             required:
- *               - name
- *               - airlineId
+ *               - title
  *             properties:
- *               name:
+ *               title:
  *                 type: string
- *                 description: Chapter name
- *               airlineId:
+ *                 example: Emergency procedures
+ *                 description: Chapter title
+ *               description:
  *                 type: string
- *                 description: ID of the airline this chapter belongs to
- *               isActive:
+ *               order:
+ *                 type: integer
+ *               active:
  *                 type: boolean
  *                 default: true
- *                 description: Whether the chapter is active
+ *               airlineId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Required for SUPER_ADMIN. Airline users use the airline from the token.
+ *               imageUrl:
+ *                 type: string
  *     responses:
  *       201:
  *         description: Chapter created successfully
@@ -199,12 +205,16 @@ router.post('/', requireEditor, enforceTenantIsolation, (req, res) =>
  *           schema:
  *             type: object
  *             properties:
- *               name:
+ *               title:
  *                 type: string
- *                 description: Chapter name
- *               isActive:
+ *               description:
+ *                 type: string
+ *               order:
+ *                 type: integer
+ *               active:
  *                 type: boolean
- *                 description: Whether the chapter is active
+ *               imageUrl:
+ *                 type: string
  *     responses:
  *       200:
  *         description: Chapter updated successfully

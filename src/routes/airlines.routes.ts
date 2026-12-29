@@ -164,7 +164,19 @@ router.post('/', requireSuperAdmin, (req, res) =>
  *       content:
  *         application/json:
  *           schema:
- *             $ref: '#/components/schemas/Airline'
+ *             type: object
+ *             properties:
+ *               name:
+ *                 type: string
+ *               code:
+ *                 type: string
+ *                 example: AA
+ *               logo:
+ *                 type: string
+ *               branding:
+ *                 type: object
+ *               active:
+ *                 type: boolean
  *     responses:
  *       200:
  *         description: Airline updated

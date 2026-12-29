@@ -179,6 +179,7 @@ type EventRow = {
   title: string;
   createdAt: Date;
   createdBy?: { id: string; firstName: string; lastName: string; email: string } | null;
+  assignedAgent?: { id: string; name: string | null; email: string } | null;
 };
 
 type NoteRow = {
@@ -192,12 +193,17 @@ type NoteRow = {
 export type ClaimWithRelations = Prisma.ClaimGetPayload<{
   include: {
     attachments: true;
-    events: { include: { createdBy: { select: { id: true; firstName: true; lastName: true; email: true } } } };
+    events: {
+      include: {
+        createdBy: { select: { id: true; firstName: true; lastName: true; email: true } };
+        assignedAgent: { select: { id: true; name: true; email: true } };
+      };
+    };
     internalNotes: { include: { createdBy: { select: { id: true; firstName: true; lastName: true; email: true } } } };
     messages: true;
     airline: { select: { id: true; name: true; code: true } };
     reporter: { select: { id: true; firstName: true; lastName: true; email: true } };
-    assignedTo: { select: { id: true; firstName: true; lastName: true; email: true } };
+    assignedTo: { select: { id: true; name: true; email: true } };
   };
 }>;
 
@@ -217,6 +223,7 @@ export function serializeClaim(
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .filter((event) => {
       if (arts) return true;
+      if (event.title === 'Agent assigned') return false;
       const fromVisible = event.fromStatus ? visibleStatus(event.fromStatus).code : null;
       const toVisible = visibleStatus(event.toStatus).code;
       return fromVisible !== toVisible;
@@ -239,6 +246,14 @@ export function serializeClaim(
               toStatus: statusToApi[event.toStatus],
               title: event.title,
               createdByUser: event.createdBy ?? null,
+              ...(event.assignedAgent
+                ? {
+                    assignedAgent: {
+                      id: event.assignedAgent.id,
+                      name: event.assignedAgent.name || event.assignedAgent.email,
+                    },
+                  }
+                : {}),
               internalNote: note
                 ? {
                     id: note.id,
@@ -357,7 +372,13 @@ export function serializeClaim(
       ? {
           status: statusToApi[claim.status],
           allowedTransitions: ALLOWED_TRANSITIONS[claim.status].map((status) => statusToApi[status]),
-          assignedTo: claim.assignedTo,
+          assignedTo: claim.assignedTo
+            ? {
+                id: claim.assignedTo.id,
+                name: claim.assignedTo.name || claim.assignedTo.email,
+                email: claim.assignedTo.email,
+              }
+            : null,
           externalRefs: claim.externalRefs,
           internalNotes: ((claim.internalNotes ?? []) as NoteRow[]).map((note) => ({
             id: note.id,
