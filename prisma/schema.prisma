@@ -70,6 +70,7 @@ model User {
   assignedClaims    Claim[]       @relation("ClaimAssignee")
   claimEvents       ClaimEvent[]  @relation("ClaimEventAuthor")
   claimInternalNotes ClaimInternalNote[]
+  claimMessageReads ClaimMessageRead[]
   
   // Timestamps
   createdAt         DateTime  @default(now())
@@ -523,11 +524,25 @@ model ClaimMessage {
   providerEmailId String                 @unique @map("provider_email_id")
   messageId       String?                @map("message_id")
   createdAt       DateTime               @default(now()) @map("created_at")
+  reads           ClaimMessageRead[]
 
   @@index([claimId])
   @@index([createdAt])
   @@index([messageId])
   @@map("claim_messages")
+}
+
+model ClaimMessageRead {
+  id        String       @id @default(uuid())
+  messageId String       @map("message_id")
+  message   ClaimMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String       @map("user_id")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  readAt    DateTime     @default(now()) @map("read_at")
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("claim_message_reads")
 }
 
 model AuthorizedAgent {

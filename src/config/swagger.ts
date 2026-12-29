@@ -453,6 +453,12 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
               description:
                 'Agent replies received by inbound email. Airline users only see messages for their own claims.',
             },
+            unreadMessages: {
+              type: 'integer',
+              example: 2,
+              description:
+                'Unread messages for the current user. Does not count messages written by that user. GET /api/claims/{id} does not mark messages read; GET /api/claims/{id}/messages does, and only for the caller.',
+            },
             events: {
               type: 'array',
               items: { $ref: '#/components/schemas/ClaimEvent' },

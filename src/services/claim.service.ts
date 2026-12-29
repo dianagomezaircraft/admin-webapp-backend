@@ -21,6 +21,7 @@ import {
 } from '../utils/claim-mapper';
 import { randomUUID } from 'crypto';
 import { crearDireccionRespuesta } from '../utils/reply-address';
+import { countUnreadMessages } from '../utils/unread-messages';
 import { signAttachmentAccess, verifyAttachmentAccess } from '../utils/attachment-token';
 import { deleteClaimFile, downloadClaimFile, uploadClaimFile } from './storage.service';
 import {
@@ -300,7 +301,40 @@ export class ClaimService {
 
   async getById(id: string, user: AuthUser) {
     const claim = await this.getAccessibleClaim(id, user);
-    return this.serialize(claim, user);
+    return {
+      ...this.serialize(claim, user),
+      unreadMessages: await this.countUnreadForUser(claim.id, claim.messages, user),
+    };
+  }
+
+  private async countUnreadForUser(
+    claimId: string,
+    messages: Array<{ id: string; senderEmail: string }>,
+    user: AuthUser
+  ) {
+    const reads = await prisma.claimMessageRead.findMany({
+      where: { userId: user.id, message: { claimId } },
+      select: { messageId: true },
+    });
+    return countUnreadMessages(
+      messages,
+      user.email,
+      reads.map((read) => read.messageId)
+    );
+  }
+
+  private async markMessagesRead(
+    messages: Array<{ id: string }>,
+    user: AuthUser
+  ) {
+    if (!messages.length) return;
+    await prisma.claimMessageRead.createMany({
+      data: messages.map((message) => ({
+        messageId: message.id,
+        userId: user.id,
+      })),
+      skipDuplicates: true,
+    });
   }
 
   async listTypes() {
@@ -762,6 +796,7 @@ export class ClaimService {
 
   async listMessages(idOrNumber: string, user: AuthUser) {
     const claim = await this.getAccessibleClaim(idOrNumber, user);
+    await this.markMessagesRead(claim.messages, user);
     return claim.messages.map((message) => ({
       id: message.id,
       direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',

@@ -131,7 +131,7 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *   get:
  *     tags: [Claims]
  *     summary: List messages on a claim
- *     description: Airline users only see messages for claims they can already open. Clients never write messages; inbound replies from authorized agents are stored by the webhook.
+ *     description: Airline users only see messages for claims they can already open. Clients never write messages; inbound replies from authorized agents are stored by the webhook. Calling this endpoint marks the claim conversation as read for the current user only.
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/:id/messages', (req, res) => claimController.listMessages(req, res));
@@ -196,6 +196,7 @@ router.get('/', (req, res) => claimController.list(req, res));
  *       Airline clients receive visibleStatus only. ARTS also receives internal status, transitions and notes.
  *       Each attachment includes `url` and `urlExpiresAt`. Open `url` directly to display or download the file.
  *       That URL needs no Authorization header and expires after 15 minutes. Request the claim again to get a fresh URL.
+ *       `unreadMessages` is the number of messages on this claim that the current user has not read and did not write. Opening the claim does not clear it. Call GET /api/claims/{id}/messages to mark the conversation read for that user.
  *     security: [{ bearerAuth: [] }]
  */
 router.get('/:id', (req, res) => claimController.getById(req, res));
