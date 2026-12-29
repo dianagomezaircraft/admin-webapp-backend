@@ -131,8 +131,22 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *   get:
  *     tags: [Claims]
  *     summary: List messages on a claim
- *     description: Airline users only see messages for claims they can already open. Clients never write messages; inbound replies from authorized agents are stored by the webhook. Calling this endpoint marks the claim conversation as read for the current user only.
+ *     description: |
+ *       Returns the newest messages first. Use `limit` and `before` to load older pages.
+ *       `before` is the `nextCursor` from the previous response, or a message id from this claim.
+ *       `hasMore` is true when older messages remain. Pages do not repeat messages.
+ *       Inbound messages are ARTS agent replies. Outbound messages are emails from the airline reporter or another active user of that airline.
+ *       Airline users only see messages for claims they can already open.
+ *       Calling this endpoint marks the claim conversation as read for the current user only.
  *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: query
+ *         name: limit
+ *         schema: { type: integer, default: 20, minimum: 1, maximum: 50 }
+ *       - in: query
+ *         name: before
+ *         schema: { type: string }
+ *         description: Cursor from `nextCursor`, or the id of the oldest message already loaded.
  */
 router.get('/:id/messages', (req, res) => claimController.listMessages(req, res));
 

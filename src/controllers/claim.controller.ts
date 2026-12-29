@@ -8,6 +8,7 @@ import {
   addAttachmentsSchema,
   authorizedAgentSchema,
   claimFormSchema,
+  listClaimMessagesQuerySchema,
   listClaimsQuerySchema,
   recipientSchema,
   updateAuthorizedAgentSchema,
@@ -254,8 +255,15 @@ export class ClaimController {
 
   async listMessages(req: Request, res: Response) {
     try {
-      const data = await claimService.listMessages(req.params.id, req.user!);
-      res.json({ success: true, data, count: data.length });
+      const query = listClaimMessagesQuerySchema.parse(req.query);
+      const result = await claimService.listMessages(req.params.id, req.user!, query);
+      res.json({
+        success: true,
+        data: result.items,
+        count: result.items.length,
+        hasMore: result.hasMore,
+        nextCursor: result.nextCursor,
+      });
     } catch (error) {
       handleError(res, error, 'Failed to fetch claim messages');
     }

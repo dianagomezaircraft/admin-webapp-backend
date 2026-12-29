@@ -152,6 +152,22 @@ async function findClaimByInReplyTo(inReplyTo: string) {
   return byDelivery?.claim ?? null;
 }
 
+async function isAirlineClaimSender(
+  claim: { airlineId: string; reporterEmail: string },
+  fromEmail: string
+) {
+  if (claim.reporterEmail.trim().toLowerCase() === fromEmail) return true;
+  const user = await prisma.user.findFirst({
+    where: {
+      email: { equals: fromEmail, mode: 'insensitive' },
+      airlineId: claim.airlineId,
+      active: true,
+    },
+    select: { id: true },
+  });
+  return Boolean(user);
+}
+
 function emailBody(email: ReceivedEmail) {
   if (email.text?.trim()) return email.text;
   if (email.html?.trim()) return htmlToText(email.html);
@@ -222,7 +238,8 @@ export async function processInboundEmail(emailId: string) {
   const agent = fromEmail
     ? await prisma.authorizedAgent.findUnique({ where: { email: fromEmail } })
     : null;
-  if (!agent?.active) {
+  const airlineSender = fromEmail ? await isAirlineClaimSender(claim, fromEmail) : false;
+  if (!agent?.active && !airlineSender) {
     await reject({
       providerEmailId: emailId,
       fromEmail,
@@ -239,7 +256,7 @@ export async function processInboundEmail(emailId: string) {
     await prisma.claimMessage.create({
       data: {
         claimId: claim.id,
-        direction: ClaimMessageDirection.INBOUND,
+        direction: agent?.active ? ClaimMessageDirection.INBOUND : ClaimMessageDirection.OUTBOUND,
         senderEmail: fromEmail,
         body,
         providerEmailId: emailId,

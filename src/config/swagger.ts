@@ -312,7 +312,11 @@ const options = {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' },
-            direction: { type: 'string', enum: ['inbound', 'outbound'] },
+            direction: {
+              type: 'string',
+              enum: ['inbound', 'outbound'],
+              description: 'inbound is an ARTS agent reply. outbound is an email from the airline.',
+            },
             senderEmail: { type: 'string', format: 'email' },
             body: { type: 'string', example: 'Gracias, lo reviso.' },
             createdAt: { type: 'string', format: 'date-time' },

@@ -794,16 +794,68 @@ export class ClaimService {
     return true;
   }
 
-  async listMessages(idOrNumber: string, user: AuthUser) {
+  async listMessages(
+    idOrNumber: string,
+    user: AuthUser,
+    query: { limit: number; before?: string }
+  ) {
     const claim = await this.getAccessibleClaim(idOrNumber, user);
     await this.markMessagesRead(claim.messages, user);
-    return claim.messages.map((message) => ({
-      id: message.id,
-      direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
-      senderEmail: message.senderEmail,
-      body: message.body,
-      createdAt: message.createdAt.toISOString(),
-    }));
+
+    const cursor = await this.resolveMessageCursor(claim.id, query.before);
+    const rows = await prisma.claimMessage.findMany({
+      where: {
+        claimId: claim.id,
+        ...(cursor
+          ? {
+              OR: [
+                { createdAt: { lt: cursor.createdAt } },
+                { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+    });
+
+    const hasMore = rows.length > query.limit;
+    const page = hasMore ? rows.slice(0, query.limit) : rows;
+    const oldest = page[page.length - 1];
+
+    return {
+      items: page.map((message) => ({
+        id: message.id,
+        direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
+        senderEmail: message.senderEmail,
+        body: message.body,
+        createdAt: message.createdAt.toISOString(),
+      })),
+      hasMore,
+      nextCursor: hasMore && oldest ? `${oldest.createdAt.toISOString()}|${oldest.id}` : null,
+    };
+  }
+
+  private async resolveMessageCursor(claimId: string, before?: string) {
+    if (!before) return null;
+
+    if (before.includes('|')) {
+      const [iso, id] = before.split('|');
+      const createdAt = new Date(iso);
+      if (!id || Number.isNaN(createdAt.getTime())) {
+        throw new HttpError('before must be a message id or a cursor returned by this endpoint', 400);
+      }
+      return { createdAt, id };
+    }
+
+    const message = await prisma.claimMessage.findFirst({
+      where: { id: before, claimId },
+      select: { id: true, createdAt: true },
+    });
+    if (!message) {
+      throw new HttpError('before does not match a message on this claim', 400);
+    }
+    return message;
   }
 
   private async deliverEmail(params: {

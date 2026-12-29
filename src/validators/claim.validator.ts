@@ -289,6 +289,17 @@ export const listClaimsQuerySchema = z.object({
     .default(10),
 });
 
+export const listClaimMessagesQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1, 'limit must be at least 1')
+    .max(50, 'limit cannot be greater than 50')
+    .optional()
+    .default(20),
+  before: z.string().trim().min(1, 'before cannot be empty').optional(),
+});
+
 export const recipientSchema = z.object({
   airlineId: z.string({ error: 'airlineId is required' }).uuid('airlineId must be a UUID'),
   email: z
