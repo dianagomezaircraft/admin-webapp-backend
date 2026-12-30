@@ -351,11 +351,20 @@ router.post('/:id/messages', (req, res) => claimController.createMessage(req, re
  *     description: >
  *       Airline users get only their own claims (cursor pagination).
  *       ARTS (SUPER_ADMIN) gets the inbox of all airlines (page pagination and filters).
+ *       ARTS can filter with assignedTo: an agent UUID returns only that agent's claims, and unassigned returns claims with no agent.
+ *       assignedTo can be combined with estado, status, type, airlineId, dateFrom, dateTo and q.
+ *       count, page, pageSize and totalPages use the same filters.
+ *       Each ARTS claim includes assignedTo with id and name, or null when no agent is assigned.
+ *       Airline users cannot use assignedTo and do not receive the agent.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: query
  *         name: airlineId
  *         schema: { type: string, format: uuid }
+ *       - in: query
+ *         name: assignedTo
+ *         schema: { type: string, example: unassigned }
+ *         description: ARTS only. Agent UUID, or unassigned for claims with no agent.
  *       - in: query
  *         name: type
  *         schema: { $ref: '#/components/schemas/ClaimType' }
@@ -391,11 +400,13 @@ router.post('/:id/messages', (req, res) => claimController.createMessage(req, re
  *         schema: { type: integer, default: 10 }
  *     responses:
  *       200:
- *         description: Claim list. ARTS responses include page, pageSize, total and totalPages.
+ *         description: Claim list. ARTS responses include page, pageSize, count, totalPages and assignedTo on each claim.
+ *       400:
+ *         description: assignedTo is not an agent UUID or unassigned
  *       401:
  *         description: Missing or invalid token
  *       403:
- *         description: Claims module disabled or insufficient role
+ *         description: Claims module disabled, insufficient role, or airline user sent assignedTo
  */
 router.get('/', (req, res) => claimController.list(req, res));
 

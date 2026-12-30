@@ -215,6 +215,7 @@ export class ClaimService {
       page: number;
       pageSize: number;
       airlineId?: string;
+      assignedTo?: string;
       dateFrom?: string;
       dateTo?: string;
       cursor?: string;
@@ -226,6 +227,9 @@ export class ClaimService {
     if (mode === 'arts' && !this.isArts(user)) {
       throw new HttpError('Only ARTS can list claims across airlines', 403);
     }
+    if (filters.assignedTo && !this.isArts(user)) {
+      throw new HttpError('Only ARTS can filter claims by assigned agent', 403);
+    }
 
     const where: Prisma.ClaimWhereInput =
       mode === 'arts' ? this.tenantWhere(user, filters.airlineId) : this.tenantWhere(user);
@@ -236,6 +240,11 @@ export class ClaimService {
       where.status = mapped.length ? { in: mapped } : { in: [] };
     }
     if (filters.type) where.type = typeFromApi[filters.type];
+    if (filters.assignedTo === 'unassigned') {
+      where.assignedToId = null;
+    } else if (filters.assignedTo) {
+      where.assignedToId = filters.assignedTo;
+    }
     if (filters.dateFrom || filters.dateTo) {
       where.incidentDate = {};
       if (filters.dateFrom) where.incidentDate.gte = incidentDay(filters.dateFrom);

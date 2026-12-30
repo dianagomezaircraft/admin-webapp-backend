@@ -285,6 +285,18 @@ export const listClaimsQuerySchema = z.object({
     .optional()
     .default(20),
   airlineId: z.string().uuid('airlineId must be a UUID').optional(),
+  assignedTo: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .trim()
+      .refine(
+        (value) => value.toLowerCase() === 'unassigned' || z.string().uuid().safeParse(value).success,
+        'assignedTo must be an agent UUID or unassigned'
+      )
+      .transform((value) => (value.toLowerCase() === 'unassigned' ? 'unassigned' : value))
+      .optional()
+  ),
   dateFrom: z.string().trim().optional(),
   dateTo: z.string().trim().optional(),
   cursor: z.string().trim().optional(),

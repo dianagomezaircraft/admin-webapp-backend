@@ -488,7 +488,7 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
             assignedTo: {
               type: 'object',
               nullable: true,
-              description: 'Assigned ARTS agent. Returned to ARTS only.',
+              description: 'Assigned ARTS agent with id and name, or null when the claim has no agent. Returned to ARTS only.',
               properties: {
                 id: { type: 'string', format: 'uuid' },
                 name: { type: 'string' },
