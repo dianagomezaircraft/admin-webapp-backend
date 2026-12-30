@@ -1,5 +1,6 @@
 import { ClaimStatus, ClaimType, Prisma } from '@prisma/client';
 import { ApiClaimStatus, ApiClaimType, ClaimFormInput } from '../validators/claim.validator';
+import { messageStatusToApi } from './message-status';
 
 export type ClaimAudience = 'client' | 'arts';
 
@@ -359,6 +360,7 @@ export function serializeClaim(
     messages: (claim.messages ?? []).map((message) => ({
       id: message.id,
       direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
+      status: messageStatusToApi(message.status),
       senderEmail: message.senderEmail,
       body: message.body,
       createdAt: message.createdAt.toISOString(),

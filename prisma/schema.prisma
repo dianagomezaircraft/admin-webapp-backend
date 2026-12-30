@@ -515,11 +515,19 @@ enum ClaimMessageDirection {
   OUTBOUND
 }
 
+enum ClaimMessageStatus {
+  SENDING
+  SENT
+  DELIVERED
+  FAILED
+}
+
 model ClaimMessage {
   id              String                 @id @default(uuid())
   claimId         String                 @map("claim_id")
   claim           Claim                  @relation(fields: [claimId], references: [id], onDelete: Cascade)
   direction       ClaimMessageDirection
+  status          ClaimMessageStatus     @default(DELIVERED)
   senderEmail     String                 @map("sender_email")
   body            String                 @db.Text
   providerEmailId String                 @unique @map("provider_email_id")

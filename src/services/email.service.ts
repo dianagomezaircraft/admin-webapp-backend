@@ -231,6 +231,45 @@ export class EmailService {
       return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
     }
   }
+
+  async sendClaimMessage(params: {
+    to: string[];
+    claimNumber: string;
+    senderEmail: string;
+    body: string;
+    replyTo?: string;
+  }): Promise<{ ok: boolean; error?: string; id?: string }> {
+    const from = process.env.EMAIL_FROM?.trim() || 'ARTS Claims <onboarding@resend.dev>';
+    if (!params.to.length) return { ok: false, error: 'No recipients' };
+
+    const safeBody = escapeHtml(params.body).replace(/\n/g, '<br>');
+    try {
+      const { data, error } = await resend.emails.send({
+        from,
+        to: params.to,
+        replyTo: params.replyTo,
+        subject: `[${params.claimNumber}] New message`,
+        html: `
+          <div style="font-family: Inter, Arial, sans-serif; color: #123157;">
+            <p><strong>${escapeHtml(params.senderEmail)}</strong> wrote on claim ${escapeHtml(params.claimNumber)}:</p>
+            <p>${safeBody}</p>
+          </div>
+        `,
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, id: data?.id };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'Unknown email error' };
+    }
+  }
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 export const emailService = new EmailService();

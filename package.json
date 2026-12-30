@@ -11,7 +11,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "prisma:seed": "ts-node prisma/seed.ts",
-    "test": "node --require ts-node/register/transpile-only --test src/utils/reply-address.test.ts src/utils/email-quote.test.ts src/utils/unread-messages.test.ts"
+    "test": "node --require ts-node/register/transpile-only --test src/utils/reply-address.test.ts src/utils/email-quote.test.ts src/utils/unread-messages.test.ts src/utils/message-status.test.ts"
   },
   "keywords": [
     "admin",

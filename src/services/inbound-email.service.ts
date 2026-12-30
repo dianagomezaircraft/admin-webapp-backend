@@ -1,4 +1,4 @@
-import { ClaimMessageDirection, Prisma } from '@prisma/client';
+import { ClaimMessageDirection, ClaimMessageStatus, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { htmlToText, limpiar } from '../utils/email-quote';
 import { leerDireccionRespuesta } from '../utils/reply-address';
@@ -257,6 +257,7 @@ export async function processInboundEmail(emailId: string) {
       data: {
         claimId: claim.id,
         direction: agent?.active ? ClaimMessageDirection.INBOUND : ClaimMessageDirection.OUTBOUND,
+        status: ClaimMessageStatus.DELIVERED,
         senderEmail: fromEmail,
         body,
         providerEmailId: emailId,

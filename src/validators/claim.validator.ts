@@ -297,6 +297,14 @@ export const listClaimsQuerySchema = z.object({
     .default(10),
 });
 
+export const createClaimMessageSchema = z.object({
+  body: z
+    .string({ error: 'body is required' })
+    .trim()
+    .min(1, 'body cannot be empty')
+    .max(5000, 'body must be 5000 characters or fewer'),
+});
+
 export const listClaimMessagesQuerySchema = z.object({
   limit: z.coerce
     .number()

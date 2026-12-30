@@ -1,4 +1,4 @@
-import { ClaimStatus, Prisma, Role } from '@prisma/client';
+import { ClaimMessageDirection, ClaimMessageStatus, ClaimStatus, Prisma, Role } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { emailService } from './email.service';
 import { HttpError } from '../utils/http-error';
@@ -22,6 +22,8 @@ import {
 import { randomUUID } from 'crypto';
 import { crearDireccionRespuesta } from '../utils/reply-address';
 import { countUnreadMessages } from '../utils/unread-messages';
+import { messageStatusToApi } from '../utils/message-status';
+import { refreshPendingMessage } from './message-delivery.service';
 import { signAttachmentAccess, verifyAttachmentAccess } from '../utils/attachment-token';
 import { deleteClaimFile, downloadClaimFile, uploadClaimFile } from './storage.service';
 import {
@@ -909,18 +911,105 @@ export class ClaimService {
 
     const hasMore = rows.length > query.limit;
     const page = hasMore ? rows.slice(0, query.limit) : rows;
-    const oldest = page[page.length - 1];
+    const refreshed = await Promise.all(page.map((message) => refreshPendingMessage(message)));
+    const oldest = refreshed[refreshed.length - 1];
 
     return {
-      items: page.map((message) => ({
-        id: message.id,
-        direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
-        senderEmail: message.senderEmail,
-        body: message.body,
-        createdAt: message.createdAt.toISOString(),
-      })),
+      items: refreshed.map((message) => this.serializeMessage(message)),
       hasMore,
       nextCursor: hasMore && oldest ? `${oldest.createdAt.toISOString()}|${oldest.id}` : null,
+    };
+  }
+
+  async sendMessage(idOrNumber: string, user: AuthUser, body: string) {
+    const claim = await this.getAccessibleClaim(idOrNumber, user);
+    const text = body.trim();
+    const arts = this.isArts(user);
+    const recipients = arts
+      ? [claim.reporterEmail]
+      : (
+          await prisma.claimRecipient.findMany({
+            where: { airlineId: claim.airlineId, active: true },
+            select: { email: true },
+          })
+        ).map((recipient) => recipient.email);
+
+    const sender = user.email.trim().toLowerCase();
+    const to = Array.from(
+      new Set(recipients.map((email) => email.trim().toLowerCase()).filter((email) => email && email !== sender))
+    );
+
+    const created = await prisma.claimMessage.create({
+      data: {
+        claimId: claim.id,
+        direction: arts ? ClaimMessageDirection.INBOUND : ClaimMessageDirection.OUTBOUND,
+        status: ClaimMessageStatus.SENDING,
+        senderEmail: user.email,
+        body: text,
+        providerEmailId: `pending-${randomUUID()}`,
+      },
+    });
+
+    if (!to.length) {
+      const failed = await prisma.claimMessage.update({
+        where: { id: created.id },
+        data: { status: ClaimMessageStatus.FAILED, providerEmailId: `failed-${created.id}` },
+      });
+      return this.serializeMessage(failed);
+    }
+
+    let replyTo: string | undefined;
+    try {
+      if (process.env.REPLY_ADDRESS_SECRET && process.env.REPLY_DOMAIN) {
+        replyTo = crearDireccionRespuesta(claim.id);
+      }
+    } catch (error) {
+      console.warn('Claim reply-to address was not added:', error);
+    }
+
+    const result = await emailService.sendClaimMessage({
+      to,
+      claimNumber: claim.number,
+      senderEmail: user.email,
+      body: text,
+      replyTo,
+    });
+
+    if (!result.ok || !result.id) {
+      console.error('Claim message send failed:', result.error);
+      const failed = await prisma.claimMessage.update({
+        where: { id: created.id },
+        data: { status: ClaimMessageStatus.FAILED, providerEmailId: `failed-${created.id}` },
+      });
+      return this.serializeMessage(failed);
+    }
+
+    const sent = await prisma.claimMessage.update({
+      where: { id: created.id },
+      data: {
+        status: ClaimMessageStatus.SENT,
+        providerEmailId: result.id,
+      },
+    });
+    const refreshed = await refreshPendingMessage(sent);
+    return this.serializeMessage(refreshed);
+  }
+
+  private serializeMessage(message: {
+    id: string;
+    direction: string;
+    status: string;
+    senderEmail: string;
+    body: string;
+    createdAt: Date;
+  }) {
+    return {
+      id: message.id,
+      direction: message.direction === 'INBOUND' ? 'inbound' : 'outbound',
+      status: messageStatusToApi(message.status),
+      senderEmail: message.senderEmail,
+      body: message.body,
+      createdAt: message.createdAt.toISOString(),
     };
   }
 

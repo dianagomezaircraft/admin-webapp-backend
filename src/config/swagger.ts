@@ -332,8 +332,16 @@ const options = {
             },
           },
         },
+        ClaimMessageStatus: {
+          type: 'string',
+          enum: ['sending', 'sent', 'delivered', 'failed'],
+          example: 'delivered',
+          description:
+            'sending: the message was created and the email has not been accepted yet. sent: Resend accepted the email. delivered: Resend confirmed delivery. failed: the send failed or Resend reported a bounce or send failure. A delivered message does not move back to sent. Email replies received by the inbound webhook are stored as delivered.',
+        },
         ClaimMessage: {
           type: 'object',
+          required: ['id', 'direction', 'status', 'senderEmail', 'body', 'createdAt'],
           properties: {
             id: { type: 'string', format: 'uuid' },
             direction: {
@@ -341,9 +349,30 @@ const options = {
               enum: ['inbound', 'outbound'],
               description: 'inbound is an ARTS agent reply. outbound is an email from the airline.',
             },
+            status: { $ref: '#/components/schemas/ClaimMessageStatus' },
             senderEmail: { type: 'string', format: 'email' },
             body: { type: 'string', example: 'Gracias, lo reviso.' },
             createdAt: { type: 'string', format: 'date-time' },
+          },
+          example: {
+            id: '5b0dd543-030d-4c86-b00c-f1ad041f7f53',
+            direction: 'outbound',
+            status: 'delivered',
+            senderEmail: 'diana@admin.com',
+            body: 'Gracias, lo reviso.',
+            createdAt: '2026-12-29T20:00:00.000Z',
+          },
+        },
+        ClaimMessageCreate: {
+          type: 'object',
+          required: ['body'],
+          properties: {
+            body: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 5000,
+              example: 'We received the photos and will review them today.',
+            },
           },
         },
         ClaimForm: {
@@ -489,7 +518,7 @@ Boolean fields must be true or false, not strings. Empty strings on optional fie
               type: 'array',
               items: { $ref: '#/components/schemas/ClaimMessage' },
               description:
-                'Agent replies received by inbound email. Airline users only see messages for their own claims.',
+                'Conversation messages. Each item includes status: sending, sent, delivered or failed. Airline users only see messages for claims they submitted.',
             },
             unreadMessages: {
               type: 'integer',

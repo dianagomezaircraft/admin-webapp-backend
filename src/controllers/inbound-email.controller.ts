@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { verifyResendWebhook } from '../utils/resend-webhook';
 import { processInboundEmail } from '../services/inbound-email.service';
+import { applyProviderDeliveryEvent } from '../services/message-delivery.service';
 
 type InboundWebhookBody = {
   type?: string;
@@ -21,7 +22,18 @@ export class InboundEmailController {
 
     const body = req.body as InboundWebhookBody;
     if (body?.type && body.type !== 'email.received') {
-      return res.status(200).json({ success: true, ignored: true });
+      const emailId = body.data?.email_id;
+      if (!emailId) return res.status(200).json({ success: true, ignored: true });
+      try {
+        const result = await applyProviderDeliveryEvent(emailId, body.type);
+        return res.status(200).json({ success: true, ...result });
+      } catch (error) {
+        console.error('Delivery webhook error:', error);
+        return res.status(500).json({
+          success: false,
+          error: error instanceof Error ? error.message : 'Failed to update message status',
+        });
+      }
     }
 
     const emailId = body?.data?.email_id || body?.data?.id;

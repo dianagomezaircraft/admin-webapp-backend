@@ -228,6 +228,12 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *       Inbound messages are ARTS agent replies. Outbound messages are emails from the airline reporter or another active user of that airline.
  *       Airline users only see messages for claims they can already open.
  *       Calling this endpoint marks the claim conversation as read for the current user only.
+ *       Each message includes `status`.
+ *       `sending` means the email has not been accepted yet.
+ *       `sent` means Resend accepted it.
+ *       `delivered` means Resend confirmed delivery, or the message arrived by inbound email.
+ *       `failed` means the send failed, or Resend reported a bounce or send failure.
+ *       Messages still in `sending` or `sent` are refreshed from Resend before this response is returned.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: path
@@ -245,22 +251,96 @@ router.get('/inbound-rejected', requireArts, (req, res) =>
  *         description: Cursor from `nextCursor`, or the id of the oldest message already loaded.
  *     responses:
  *       200:
- *         description: Newest messages first, with hasMore and nextCursor
+ *         description: Newest messages first. Each item includes status.
  *         content:
  *           application/json:
  *             schema:
  *               type: object
  *               properties:
- *                 success: { type: boolean }
+ *                 success: { type: boolean, example: true }
  *                 data:
  *                   type: array
  *                   items:
  *                     $ref: '#/components/schemas/ClaimMessage'
- *                 count: { type: integer }
- *                 hasMore: { type: boolean }
- *                 nextCursor: { type: string, nullable: true }
+ *                 count: { type: integer, example: 1 }
+ *                 hasMore: { type: boolean, example: false }
+ *                 nextCursor: { type: string, nullable: true, example: null }
+ *             example:
+ *               success: true
+ *               count: 1
+ *               hasMore: false
+ *               nextCursor: null
+ *               data:
+ *                 - id: 5b0dd543-030d-4c86-b00c-f1ad041f7f53
+ *                   direction: outbound
+ *                   status: delivered
+ *                   senderEmail: diana@admin.com
+ *                   body: Gracias, lo reviso.
+ *                   createdAt: '2026-12-29T20:00:00.000Z'
+ *       401:
+ *         description: Missing or invalid token
+ *       403:
+ *         description: Airline user cannot open this claim
+ *       404:
+ *         description: Claim not found
+ *   post:
+ *     tags: [Claims]
+ *     summary: Send a message on a claim
+ *     description: |
+ *       Body: `{ "body": "message text" }`. `body` is required, 1 to 5000 characters.
+ *       The message is created as `sending`, then emailed to the other side.
+ *       An airline user sends an `outbound` message to the active claim recipients.
+ *       ARTS sends an `inbound` message to the claim reporter.
+ *       If Resend accepts the email, the response status is `sent`, or `delivered` if Resend already confirmed delivery.
+ *       If there are no recipients, or Resend rejects the send, the message is stored as `failed` and still returned with 201.
+ *       Later webhook events can move `sent` to `delivered` or `failed`.
+ *     security: [{ bearerAuth: [] }]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *         description: Claim UUID or reference, for example ML-2026-001
+ *         example: 7ee00893-aa26-4d85-b1ef-ee8995725397
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/ClaimMessageCreate'
+ *           example:
+ *             body: We received the photos and will review them today.
+ *     responses:
+ *       201:
+ *         description: Message stored. Read `data.status` for sending, sent, delivered or failed.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 data:
+ *                   $ref: '#/components/schemas/ClaimMessage'
+ *             example:
+ *               success: true
+ *               data:
+ *                 id: 8c1a2b3d-4e5f-6789-abcd-ef0123456789
+ *                 direction: inbound
+ *                 status: sent
+ *                 senderEmail: admin@admin.com
+ *                 body: We received the photos and will review them today.
+ *                 createdAt: '2026-12-30T15:26:00.000Z'
+ *       400:
+ *         description: body is missing, empty, or longer than 5000 characters
+ *       401:
+ *         description: Missing or invalid token
+ *       403:
+ *         description: Airline user cannot open this claim
+ *       404:
+ *         description: Claim not found
  */
 router.get('/:id/messages', (req, res) => claimController.listMessages(req, res));
+router.post('/:id/messages', (req, res) => claimController.createMessage(req, res));
 
 /**
  * @openapi
@@ -330,6 +410,7 @@ router.get('/', (req, res) => claimController.list(req, res));
  *       Each attachment includes `url` and `urlExpiresAt`. Open `url` directly to display or download the file.
  *       That URL needs no Authorization header and expires after 15 minutes. Request the claim again to get a fresh URL.
  *       `unreadMessages` is the number of messages on this claim that the current user has not read and did not write. Opening the claim does not clear it. Call GET /api/claims/{id}/messages to mark the conversation read for that user.
+ *       Each item in `messages` includes `status`: `sending`, `sent`, `delivered` or `failed`.
  *     security: [{ bearerAuth: [] }]
  *     parameters:
  *       - in: path

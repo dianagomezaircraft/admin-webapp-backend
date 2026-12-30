@@ -8,6 +8,7 @@ import {
   addAttachmentsSchema,
   authorizedAgentSchema,
   claimFormSchema,
+  createClaimMessageSchema,
   listClaimMessagesQuerySchema,
   listClaimsQuerySchema,
   recipientSchema,
@@ -283,6 +284,16 @@ export class ClaimController {
       });
     } catch (error) {
       handleError(res, error, 'Failed to fetch claim messages');
+    }
+  }
+
+  async createMessage(req: Request, res: Response) {
+    try {
+      const payload = createClaimMessageSchema.parse(req.body);
+      const data = await claimService.sendMessage(req.params.id, req.user!, payload.body);
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      handleError(res, error, 'Failed to send claim message');
     }
   }
 
